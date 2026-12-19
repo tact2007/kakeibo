@@ -31,8 +31,8 @@ create policy own_settings on settings for all using (auth.uid() = user_id) with
 - 端末内の IndexedDB に保存し、ログイン中は Supabase と同期（`store.js`）。設定 → バックアップでコピー/書き出し/読み込み。
 - iOS ではホーム画面のアプリと Safari の端末内データは別々ですが、同じアカウントでログインすれば同期されます。
 - エントリ: `{id, ts, amount, cat, pay, kind, geo?, memo?, createdAt, updatedAt, deleted}`
-  - kind: `expense` 支出（PASMO・PayPay など「残高」ありの支払い方法なら残高から引く）/ `charge` チャージ（支出ではない。`to` がチャージ先）
-  - 残高 = 開始残高 + チャージ − その支払い方法での支出。設定で今の残高を入れると開始残高を逆算
+  - kind: `charge` 交通系ICへのチャージ（ここで支出に数える。`pay` はチャージ代の払い方、`to` はチャージ先）/ `expense` 支出（交通系ICなど「残高」ありで払った分は今月の支出合計に入れず残高から引く。カテゴリ別・カテゴリ予算には入れる）
+  - 残高 = 開始残高 + チャージ − ICでの支払い。設定で今の残高を入れると開始残高を逆算
   - チャージは「その他」→「チャージ」から。入口 URL `#other` / `#charge`
 - updatedAt と論理削除(deleted)は同期用。同じ id は updatedAt が新しい方を残す。
 

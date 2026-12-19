@@ -59,7 +59,7 @@
     </div>
     <div class="cats two">
       <button class="cat" id="o-exp" style="--c:#c3cad6"><b>その他の支出</b><small>どのカテゴリにも入らない支払い</small></button>
-      <button class="cat" id="o-charge" style="--c:#9ad8ff"><b>チャージ</b><small>PASMO・PayPay などに入金（支出には数えない）</small></button>
+      <button class="cat" id="o-charge" style="--c:#9ad8ff"><b>チャージ</b><small>PASMO に入金（ここで支出に数える）</small></button>
     </div>
   </section>
 
@@ -74,7 +74,7 @@
     <div id="r-total" class="card"></div>
     <h3>カテゴリ別</h3>
     <div id="r-cats" class="card rows"></div>
-    <h3>残高 <small>チャージ − 支払い</small></h3>
+    <h3>交通系IC <small>残高 = チャージ − 支払い</small></h3>
     <div id="r-ic" class="card rows"></div>
     <h3>支払い方法 <small>支出のみ</small></h3>
     <div id="r-pays" class="card rows"></div>
@@ -98,7 +98,7 @@
     <div class="card">
       <label class="row"><span>位置情報も記録</span><input type="checkbox" id="s-geo" class="sw"></label>
       <p class="note">取れないときは何もせず保存します。</p>
-      <p class="note">チャージは「その他」→「チャージ」から。チャージは支出に数えず、PASMO や PayPay で払った時に支出として数えます。カードの残高とずれたら、上に今の残高を入れると合わせます。</p>
+      <p class="note">チャージは「その他」→「チャージ」から。チャージした時に支出に数え、PASMO で払った時は残高から引くだけです。カードの残高とずれたら、上に今の残高を入れると合わせます。</p>
       <div id="s-bal"></div>
     </div>
     <h3>同期</h3>
