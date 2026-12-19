@@ -25,15 +25,15 @@ create policy own_settings on settings for all using (auth.uid() = user_id) with
 
 ## 入口 URL（ショートカット・ウィジェット用）
 - `./?c=food` 食費 / `misc` 雑費 / `transport` 交通費 / `social` 交際費 / `daily` 日用品 / `other` その他
-- `transport`(交通費)は交通系ICへのチャージとして記録されます
 そのカテゴリのテンキーから開きます。
 
 ## データ
 - 端末内の IndexedDB に保存し、ログイン中は Supabase と同期（`store.js`）。設定 → バックアップでコピー/書き出し/読み込み。
 - iOS ではホーム画面のアプリと Safari の端末内データは別々ですが、同じアカウントでログインすれば同期されます。
 - エントリ: `{id, ts, amount, cat, pay, kind, geo?, memo?, createdAt, updatedAt, deleted}`
-  - kind: `expense` 支出 / `charge` 交通費カテゴリ＝ICチャージ（支出に計上、残高に加算）/ `ic` 他カテゴリを交通系ICで支払い（支出に含めず残高から引く）
-  - IC残高 = 開始残高 + チャージ合計 − IC払い合計。設定で今の残高を入れると開始残高を逆算
+  - kind: `expense` 支出（PASMO・PayPay など「残高」ありの支払い方法なら残高から引く）/ `charge` チャージ（支出ではない。`to` がチャージ先）
+  - 残高 = 開始残高 + チャージ − その支払い方法での支出。設定で今の残高を入れると開始残高を逆算
+  - チャージは「その他」→「チャージ」から。入口 URL `#other` / `#charge`
 - updatedAt と論理削除(deleted)は同期用。同じ id は updatedAt が新しい方を残す。
 
 ## 更新時

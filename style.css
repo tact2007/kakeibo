@@ -156,3 +156,5 @@ body.focus .view{padding-bottom:calc(var(--safe-b) + 12px)}
 .sync{flex-basis:100%;text-align:left;font-size:13px;font-weight:700;color:var(--warn);padding:2px 0;height:24px}
 .sync.x{color:var(--bad)}
 .row input.wide{width:auto;flex:1;text-align:left;font-size:16px}
+.cats.two{grid-template-columns:1fr;margin-top:12px}
+.cats.two .cat b{font-size:clamp(26px,8vw,34px)}

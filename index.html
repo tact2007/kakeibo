@@ -46,8 +46,21 @@
       <span id="p-sum" class="chip"></span>
       <span></span>
     </div>
-    <p class="ask">何で払った？</p>
+    <p class="ask" id="ask">何で払った？</p>
     <div id="pays" class="pays"></div>
+  </section>
+
+  <!-- その他: 支出かチャージか -->
+  <section id="v-other" class="view">
+    <div class="bar">
+      <button class="ghost" id="o-back" aria-label="戻る">✕</button>
+      <span class="chip" style="--c:#c3cad6">その他</span>
+      <span></span>
+    </div>
+    <div class="cats two">
+      <button class="cat" id="o-exp" style="--c:#c3cad6"><b>その他の支出</b><small>どのカテゴリにも入らない支払い</small></button>
+      <button class="cat" id="o-charge" style="--c:#9ad8ff"><b>チャージ</b><small>PASMO・PayPay などに入金（支出には数えない）</small></button>
+    </div>
   </section>
 
   <!-- 振り返り -->
@@ -59,9 +72,9 @@
     </div>
     <div id="r-alert"></div>
     <div id="r-total" class="card"></div>
-    <h3>カテゴリ別 <small>IC払いも含む</small></h3>
+    <h3>カテゴリ別</h3>
     <div id="r-cats" class="card rows"></div>
-    <h3>交通系IC</h3>
+    <h3>残高 <small>チャージ − 支払い</small></h3>
     <div id="r-ic" class="card rows"></div>
     <h3>支払い方法 <small>支出のみ</small></h3>
     <div id="r-pays" class="card rows"></div>
@@ -85,8 +98,8 @@
     <div class="card">
       <label class="row"><span>位置情報も記録</span><input type="checkbox" id="s-geo" class="sw"></label>
       <p class="note">取れないときは何もせず保存します。</p>
-      <p class="note">「交通費」で記録した額はICへのチャージとして残高に足されます。他のカテゴリで交通系ICを選ぶと支出に数えず、残高から引きます。</p>
-      <label class="row"><span>交通系ICの今の残高</span><input id="s-ic" inputmode="numeric" placeholder="0"></label>
+      <p class="note">チャージは「その他」→「チャージ」から。チャージは支出に数えず、PASMO や PayPay で払った時に支出として数えます。カードの残高とずれたら、上に今の残高を入れると合わせます。</p>
+      <div id="s-bal"></div>
     </div>
     <h3>同期</h3>
     <div class="card">
