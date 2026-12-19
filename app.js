@@ -201,7 +201,8 @@ async function renderHome() {
   const tile = c => {
     const sp = t.byCat[c.id] || 0, b = S.budgets[c.id], lv = level(sp, b);
     const flag = lv === 'x' ? `<span class="flag x">オーバー</span>` : lv === 'w' ? `<span class="flag w">あと${yen(b - sp)}</span>` : '';
-    return `<button class="cat" data-id="${esc(c.id)}" style="--c:${esc(c.color)}">${flag}<b>${esc(c.name)}</b><small>今月 ${yen(sp)}${b ? ' / ' + yen(b) : ''}</small></button>`;
+    const del = c.id === 'charge' ? '' : `<span class="xdel" data-del="${esc(c.id)}" aria-label="${esc(c.name)}を削除">−</span>`;
+    return `<button class="cat" data-id="${esc(c.id)}" style="--c:${esc(c.color)}">${del}${flag}<b>${esc(c.name)}</b><small>今月 ${yen(sp)}${b ? ' / ' + yen(b) : ''}</small></button>`;
   };
   // 「その他」のマスは上下に分けて、上をチャージにする(チャージをワンタップで)
   const chargeTile = wallets().length ? tile({ ...CHARGE, name: 'チャージ' }) : '';
@@ -238,6 +239,13 @@ async function saveOrder() {
 $('arr-done').onclick = () => setArrange(false);
 $('cats').addEventListener('pointerdown', e => {
   const u = unitOf(e.target); if (!u) return;
+  const x = e.target.closest('[data-del]');
+  if (arranging && x) {   // 揺れている間の「−」でその場で削除
+    e.preventDefault();
+    const c = S.categories.find(c => c.id === x.dataset.del);
+    if (c) saveOrder().then(() => deleteCat(c, renderHome));
+    return;
+  }
   if (arranging) {   // 揺れている間は掴んで動かす
     if (unitId(u) === 'charge') return;
     e.preventDefault();
@@ -576,6 +584,16 @@ $('v-set').addEventListener('click', async e => {
     toast(`${rm.name} を外しました`, false, async () => { S.payments.splice(+d.pd, 0, rm); await saveS(); renderSettings(); });
   }
 });
+// カテゴリを削除(印を付けるだけ。過去の記録の名前は残る)。取り消し可
+async function deleteCat(c, after) {
+  if (visibleCats().length <= 1 && !c.hidden) { toast('カテゴリは1つ以上残してください', true); return; }
+  const budget = S.budgets[c.id];
+  c.deleted = true; delete S.budgets[c.id];
+  await saveS(); after();
+  toast(`${c.name} を削除しました(過去の記録は残ります)`, false, async () => {
+    c.deleted = false; if (budget) S.budgets[c.id] = budget; await saveS(); after();
+  });
+}
 // カテゴリの ⋮ メニュー(削除)
 $('c-edit').addEventListener('click', e => {
   const b = e.target.closest('[data-cm]'); if (!b) return;
@@ -587,12 +605,7 @@ $('c-edit').addEventListener('click', e => {
   sh.hidden = false;
   sh.onclick = ev => { if (ev.target === sh) sh.hidden = true; };
   $('cm-close').onclick = () => { sh.hidden = true; };
-  $('cm-del').onclick = async () => {
-    if (visibleCats().length <= 1 && !c.hidden) { toast('カテゴリは1つ以上残してください', true); return; }
-    c.deleted = true; delete S.budgets[c.id]; sh.hidden = true;
-    await saveS(); renderSettings();
-    toast(`${c.name} を削除しました(過去の記録は残ります)`, false, async () => { c.deleted = false; await saveS(); renderSettings(); });
-  };
+  $('cm-del').onclick = () => { sh.hidden = true; deleteCat(c, renderSettings); };
 });
 $('c-add').onclick = async () => {
   const palette = ['#ffd84d', '#7ee081', '#ff9f9f', '#8fd3ff', '#e0a4ff'];
