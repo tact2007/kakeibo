@@ -207,3 +207,10 @@ body.arrange #cats>:nth-child(2n){animation-delay:-.14s}
 body.arrange .drag{animation:none!important;transform:scale(1.06);opacity:.85;z-index:3}
 @keyframes jiggle{from{transform:rotate(-1.2deg)}to{transform:rotate(1.2deg)}}
 @media (prefers-reduced-motion:reduce){body.arrange #cats>.cat,body.arrange #cats>.split{animation:none;outline:2px dashed var(--mute);outline-offset:2px}}
+
+/* 振り返りの年月ピッカー */
+.m-pick{position:relative;display:block;text-align:center}
+.m-pick h2::after{content:" ▾";font-size:14px;color:var(--mute)}
+.m-pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border:0;-webkit-appearance:none;appearance:none}
+.m-now{display:block;margin:6px auto 0;height:34px;padding:0 16px;border-radius:99px;background:var(--key);color:var(--acc);font-weight:800;font-size:14px}
+.m-now[hidden]{display:none}

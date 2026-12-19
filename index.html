@@ -69,9 +69,10 @@
   <section id="v-review" class="view scroll-y">
     <div class="month">
       <button class="ghost" id="m-prev" aria-label="前の月">‹</button>
-      <h2 id="m-title"></h2>
+      <label class="m-pick"><h2 id="m-title"></h2><input type="month" id="m-input" aria-label="表示する年月を選ぶ"></label>
       <button class="ghost" id="m-next" aria-label="次の月">›</button>
     </div>
+    <button class="m-now" id="m-now" hidden>今月に戻る</button>
     <div id="r-alert"></div>
     <div id="r-total" class="card"></div>
     <h3>カテゴリ別</h3>

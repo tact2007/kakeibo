@@ -394,12 +394,21 @@ function toast(msg, bad, undo) {
 // ---- 振り返り ----
 $('m-prev').onclick = () => { monthRef.setMonth(monthRef.getMonth() - 1); renderReview(); };
 $('m-next').onclick = () => { monthRef.setMonth(monthRef.getMonth() + 1); renderReview(); };
+// 年月をタップすると iPhone の回すピッカー(input type=month)で選べる
+$('m-input').addEventListener('change', e => {
+  const m = e.target.value.match(/^(\d{4})-(\d{2})$/); if (!m) return;
+  monthRef = new Date(+m[1], +m[2] - 1, 1); renderReview();
+});
+$('m-now').onclick = () => { monthRef = new Date(); monthRef.setDate(1); renderReview(); };
 
 async function renderReview() {
   const [a, b] = monthRange(monthRef);
   monthEntries = (await store.listEntries(a, b)).sort((x, y) => y.ts - x.ts);
   const t = totals(monthEntries);
   $('m-title').textContent = `${monthRef.getFullYear()}年${monthRef.getMonth() + 1}月`;
+  $('m-input').value = `${monthRef.getFullYear()}-${String(monthRef.getMonth() + 1).padStart(2, '0')}`;
+  const nowD = new Date();
+  $('m-now').hidden = monthRef.getFullYear() === nowD.getFullYear() && monthRef.getMonth() === nowD.getMonth();
 
   // 経過日数から月末見込み(今月のみ)
   const now = new Date(), isNow = now.getTime() >= a && now.getTime() < b;
