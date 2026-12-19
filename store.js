@@ -152,7 +152,7 @@ class Sync {
     await this.firstSync();
   }
   async signUp(email, password) {
-    const d = ok(await this.sb.auth.signUp({ email, password }));
+    const d = ok(await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } }));
     if (d.session) await this.firstSync();
     return !!d.session;   // false: 確認メールのリンクを押してからログイン
   }
