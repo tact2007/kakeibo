@@ -19,7 +19,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-of
 input{-webkit-user-select:text;user-select:text}
 .num,.val,#sum b{font-variant-numeric:tabular-nums}
 
-header{padding:calc(var(--safe-t) + 8px) 16px 6px}
+header{padding:calc(var(--safe-t) + 22px) 16px 8px}
 #sum{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--mute)}
 #sum b{font-size:20px;color:var(--ink)}
 #sum .meter{flex-basis:100%;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
@@ -159,7 +159,7 @@ h3 small{font-weight:400}
 
 /* 入力中はタブとヘッダを隠して画面を広く使う */
 body.focus #tabs,body.focus header{display:none}
-body.focus main{margin-top:var(--safe-t)}
+body.focus main{margin-top:calc(var(--safe-t) + 14px)}
 body.focus .view{padding-bottom:calc(var(--safe-b) + 12px)}
 @media (max-height:600px){.val{margin:6px 0 10px}.next{height:56px;margin-top:10px}}
 
@@ -186,3 +186,4 @@ body.focus .view{padding-bottom:calc(var(--safe-b) + 12px)}
 .irow .kl{grid-column:2/4;align-self:center;font-size:13px;color:var(--mute);font-weight:700}
 .irow b.k-refund,.ent b.plus{color:var(--ok)}.irow b.k-charge,.irow b.k-point{color:var(--mute)}
 .tobox{justify-content:center;margin-top:12px}.tobox button{height:48px;padding:0 20px;font-size:18px}
+#sum .wal{flex-basis:100%;font-size:12px;color:var(--mute);margin-top:-4px}

@@ -160,13 +160,19 @@ $('tabs').addEventListener('click', e => { const v = e.target.closest('button')?
 // ---- ヘッダ(今月の合計) ----
 function renderSum(t) {
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
-  const todaySum = monthEntriesNow.filter(e => e.ts >= today0.getTime() && true).reduce((s, e) => s + counted(e), 0);
+  const todayEs = monthEntriesNow.filter(e => e.ts >= today0.getTime());
+  const todaySum = todayEs.reduce((s, e) => s + counted(e), 0);
+  // PASMO・PayPay の残高で払った分(チャージの時に数え済みなので合計には入れない)。0円に見えて戸惑わないよう横に出す
+  const walletSum = es => es.reduce((s, e) => s + (usesWallet(e) ? e.amount : 0), 0);
+  const wm = walletSum(monthEntriesNow), wt = walletSum(todayEs);
+
   const b = S.budgets.total;
   const pct = b ? Math.min(100, t.all / b * 100) : 0;
   const col = level(t.all, b) === 'x' ? 'var(--bad)' : level(t.all, b) === 'w' ? 'var(--warn)' : 'var(--ok)';
   $('sum').innerHTML =
     `<span>今月</span><b>${yen(t.all)}</b>${b ? `<span>/ ${yen(b)}</span>` : ''}` +
     `<span style="margin-left:auto">今日 <b style="font-size:17px">${yen(todaySum)}</b></span>` +
+    (wm ? `<div class="wal">残高払い 今月 ${yen(wm)} ・ 今日 ${yen(wt)}（チャージした時に計上済み）</div>` : '') +
     (b ? `<div class="meter"><i style="width:${pct}%;background:${col}"></i></div>` : '') +
     syncBadge();
 }
