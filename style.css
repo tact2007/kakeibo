@@ -67,7 +67,7 @@ main{flex:1;position:relative;overflow:hidden}
 .memo{display:block;margin-top:12px}
 .memo span{display:block;font-size:15px;font-weight:700;color:var(--mute);margin:0 4px 6px}
 .memo input{width:100%;height:56px;border-radius:16px;border:2px solid var(--acc);background:var(--card);padding:0 16px;font-size:20px;font-weight:700}
-.memo[hidden]{display:none}
+.memo[hidden],.picks[hidden]{display:none}
 
 /* 支払い */
 .ask{text-align:center;font-size:18px;color:var(--mute);margin:14px 0 10px}
