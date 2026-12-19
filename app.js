@@ -62,6 +62,7 @@ store.onChange = async () => {
 
 // ---- 状態 ----
 const draft = { cat: null, digits: '', dayOffset: 0, geo: null };
+let arranging = false, noClickUntil = 0, pressT = null, pressAt = null, drag = null;   // 入力画面のマスの並び替え用
 let monthRef = new Date(); monthRef.setDate(1);
 let monthEntries = [];
 
@@ -152,7 +153,7 @@ function show(v) {
   if (document.body.classList.contains('focus')) $('toast').className = '';   // 入力中はお知らせを閉じる
   document.querySelectorAll('#tabs button').forEach(b =>
     b.classList.toggle('on', b.dataset.v === v || (b.dataset.v === 'home' && (v === 'amount' || v === 'pay'))));
-  if (arranging && v !== 'home') setArrange(false);
+  if (arranging && v !== 'home') { arranging = false; document.body.classList.remove('arrange'); $('arr-done').hidden = true; }
   if (v === 'home') renderHome();
   if (v === 'review') renderReview();
   if (v === 'set') renderSettings();
@@ -194,6 +195,32 @@ store.onStatus = () => {
 
 // ---- 1. カテゴリ ----
 let monthEntriesNow = [];
+// ---- 入力画面のマスの並び(レイアウト) ----
+// S.layout = [[id], [id], ['charge', 'other'], ...] マス目(セル)の並び。セルには普通のマス1つか、
+// 半分の高さのマス(チャージ・その他)を1〜2個(上下に重ねる)入れる。
+// 行の中のマスがすべて「半分のマス1つだけ」なら、その行は半分の高さにして下に余白を作らない。
+const HALF = new Set(['charge', 'other']);
+function homeLayout() {
+  const ids = [...visibleCats().map(c => c.id), ...(wallets().length ? ['charge'] : [])];
+  const ok = new Set(ids), used = new Set();
+  let cells = (S.layout || []).map(cell => cell.filter(id => ok.has(id) && !used.has(id) && used.add(id))).filter(c => c.length);
+  if (!S.layout) {   // 初めて: カテゴリの順に並べ、チャージはその他の上に重ねる(今までの見た目)
+    cells = ids.filter(id => id !== 'charge').map(id => id === 'other' && ok.has('charge') ? ['charge', 'other'] : [id]);
+    if (ok.has('charge') && !ok.has('other')) cells.push(['charge']);
+    return cells;
+  }
+  for (const id of ids) if (!used.has(id)) cells.push([id]);   // 新しく足したカテゴリは最後に
+  return cells;
+}
+function gridRows(cells, cols) {
+  // 行ごとの重み(普通=2, 半分=1)
+  const rows = [];
+  for (let i = 0; i < cells.length; i += cols) {
+    const row = cells.slice(i, i + cols).filter(c => c && c.length);
+    rows.push(row.length && row.every(c => c.length === 1 && HALF.has(c[0])) ? 1 : 2);
+  }
+  return rows;
+}
 async function renderHome() {
   monthEntriesNow = await loadThisMonth();
   const t = totals(monthEntriesNow);
@@ -202,18 +229,18 @@ async function renderHome() {
     const sp = t.byCat[c.id] || 0, b = S.budgets[c.id], lv = level(sp, b);
     const flag = lv === 'x' ? `<span class="flag x">オーバー</span>` : lv === 'w' ? `<span class="flag w">あと${yen(b - sp)}</span>` : '';
     const del = c.id === 'charge' ? '' : `<span class="xdel" data-del="${esc(c.id)}" aria-label="${esc(c.name)}を削除">−</span>`;
-    return `<button class="cat" data-id="${esc(c.id)}" style="--c:${esc(c.color)}">${del}${flag}<b>${esc(c.name)}</b><small>今月 ${yen(sp)}${b ? ' / ' + yen(b) : ''}</small></button>`;
+    return `<button class="cat${HALF.has(c.id) ? ' half' : ''}" data-id="${esc(c.id)}" style="--c:${esc(c.color)}">${del}${flag}<b>${esc(c.name)}</b><small>今月 ${yen(sp)}${b ? ' / ' + yen(b) : ''}</small></button>`;
   };
-  // 「その他」のマスは上下に分けて、上をチャージにする(チャージをワンタップで)
-  const chargeTile = wallets().length ? tile({ ...CHARGE, name: 'チャージ' }) : '';
-  const cs = visibleCats();
-  const html = cs.map(c => c.id === 'other' ? `<div class="split">${chargeTile}${tile(c)}</div>` : tile(c));
-  if (chargeTile && !cs.some(c => c.id === 'other')) html.push(chargeTile);   // 「その他」を隠していてもチャージは出す
-  $('cats').innerHTML = html.join('');
-  // マスの数に合わせて列・行と文字の大きさを変え、下の残高が押し出されないようにする
-  const n = html.length, cols = n > 8 ? 3 : 2, rows = Math.ceil(n / cols);
+  const cells = homeLayout();
+  const cols = cells.length > 8 ? 3 : 2;
+  // 並び替え中は、最後の行の空きにも置けるよう空のマス目を出す
+  const shown = arranging ? [...cells, ...Array((cols - cells.length % cols) % cols + (cells.length % cols ? 0 : cols)).fill([])] : cells;
+  $('cats').innerHTML = shown.map((cell, i) => `<div class="cell${cell.length ? '' : ' ph'}${cell.length === 2 ? ' stack' : ''}" data-cell="${i}">${cell.map(id => tile(id === 'charge' ? { ...CHARGE, name: 'チャージ' } : catOf(id))).join('')}</div>`).join('');
+  // 行の高さ(半分の行は半分)と、全体の量に合わせた文字の大きさ。下の残高が押し出されないようにする
+  const rows = gridRows(shown, cols), weight = rows.reduce((a, b) => a + b, 0) / 2;
   $('cats').style.gridTemplateColumns = `repeat(${cols},minmax(0,1fr))`;
-  $('cats').dataset.dense = rows <= 3 && cols === 2 ? '0' : rows <= 4 && cols === 2 ? '1' : '2';
+  $('cats').style.gridTemplateRows = rows.map(w => `minmax(0,${w}fr)`).join(' ');
+  $('cats').dataset.dense = weight <= 3.5 && cols === 2 ? '0' : weight <= 4.5 && cols === 2 ? '1' : '2';
   const bal = await balances();
   $('icbal').innerHTML = wallets().map(w => `${esc(w.name)} <b class="${bal[w.id] < 0 ? 'neg' : ''}">${yen(bal[w.id])}</b>`).join(' ・ ');
 }
@@ -223,38 +250,59 @@ $('v-home').addEventListener('click', e => {
 });
 
 // ---- マスの並び替え(iOS のホーム画面のように、2秒長押しで揺れて、ドラッグで動かす) ----
-let arranging = false, noClickUntil = 0, pressT = null, pressAt = null, drag = null;
-const unitOf = el => el?.closest('#cats > .split, #cats > .cat');   // 動かす単位(チャージ+その他は1つ)
-const unitId = u => u.classList.contains('split') ? 'other' : u.dataset.id;
+// 指を離した場所で決める: 普通のマスの上→その位置へ移動 / 半分のマス同士→上下に重ねる / 空きのマス目→そこへ
 function setArrange(on) {
   arranging = on;
   document.body.classList.toggle('arrange', on);
   $('arr-done').hidden = !on;
-  if (!on) saveOrder();
+  renderHome();
 }
-async function saveOrder() {
-  const ids = [...$('cats').children].map(unitId).filter(id => id && id !== 'charge');
-  const pos = id => { const i = ids.indexOf(id); return i < 0 ? Infinity : i; };
-  const before = S.categories.map(c => c.id).join();
-  // 画面に出ているものは画面の順、出ていないもの(非表示・削除)は元の並びのまま後ろへ
+async function saveLayout(cells) {
+  S.layout = cells.filter(c => c.length);
+  // カテゴリの並び(設定・予算の順)もマスの順に合わせる
+  const order = S.layout.flat().filter(id => id !== 'charge');
+  const pos = id => { const i = order.indexOf(id); return i < 0 ? Infinity : i; };
   S.categories = S.categories.map((c, i) => [c, i]).sort((a, b) => (pos(a[0].id) - pos(b[0].id)) || (a[1] - b[1])).map(x => x[0]);
-  if (S.categories.map(c => c.id).join() !== before) await saveS();
+  await saveS();
+}
+function dropAt(dragId, x, y) {
+  const cells = homeLayout().map(c => [...c]);
+  const el = document.elementFromPoint(x, y);
+  const cellEl = el?.closest('#cats .cell'), tileEl = el?.closest('#cats .cat');
+  if (!cellEl) return null;
+  const from = cells.findIndex(c => c.includes(dragId));
+  const ti = +cellEl.dataset.cell, targetId = tileEl?.dataset.id;
+  if (targetId === dragId) return null;
+  const src = cells[from];
+  const take = () => { src.splice(src.indexOf(dragId), 1); };
+  if (!targetId) {   // 空きのマス目へ
+    take(); cells.push([dragId]);
+  } else if (HALF.has(dragId) && HALF.has(targetId) && cells[ti].length === 1) {   // 半分のマス同士は重ねる
+    take(); cells[ti].push(dragId);
+  } else if (ti === from) {   // 重なっている相手と上下を入れ替え
+    src.reverse();
+  } else {   // その位置へ移動
+    take();
+    const tgt = cells[ti];
+    cells.splice(cells.indexOf(tgt) + (from < ti ? 1 : 0), 0, [dragId]);
+  }
+  return cells.filter(c => c.length);
 }
 $('arr-done').onclick = () => setArrange(false);
 $('cats').addEventListener('pointerdown', e => {
-  const u = unitOf(e.target); if (!u) return;
+  const tileEl = e.target.closest('#cats .cat');
   const x = e.target.closest('[data-del]');
   if (arranging && x) {   // 揺れている間の「−」でその場で削除
     e.preventDefault();
     const c = S.categories.find(c => c.id === x.dataset.del);
-    if (c) saveOrder().then(() => deleteCat(c, renderHome));
+    if (c) deleteCat(c, renderHome);
     return;
   }
+  if (!tileEl) return;
   if (arranging) {   // 揺れている間は掴んで動かす
-    if (unitId(u) === 'charge') return;
     e.preventDefault();
-    drag = { u, id: e.pointerId };
-    u.classList.add('drag'); u.setPointerCapture(e.pointerId);
+    drag = { el: tileEl, id: e.pointerId, cat: tileEl.dataset.id, x0: e.clientX, y0: e.clientY };
+    tileEl.classList.add('drag'); tileEl.setPointerCapture(e.pointerId);
     return;
   }
   pressAt = { x: e.clientX, y: e.clientY };
@@ -264,14 +312,21 @@ $('cats').addEventListener('pointerdown', e => {
 $('cats').addEventListener('pointermove', e => {
   if (pressT && pressAt && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) > 12) { clearTimeout(pressT); pressT = null; }
   if (!drag || e.pointerId !== drag.id) return;
-  const t = unitOf(document.elementFromPoint(e.clientX, e.clientY));
-  if (!t || t === drag.u || unitId(t) === 'charge') return;
-  const kids = [...$('cats').children];
-  if (kids.indexOf(drag.u) < kids.indexOf(t)) t.after(drag.u); else t.before(drag.u);
+  drag.el.style.transform = `translate(${e.clientX - drag.x0}px,${e.clientY - drag.y0}px) scale(1.06)`;
+  // 指の下のマスを目立たせる(掴んでいるマス自体は判定から外す)
+  drag.el.style.pointerEvents = 'none';
+  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('#cats .cell');
+  document.querySelectorAll('#cats .cell.over').forEach(c => c !== over && c.classList.remove('over'));
+  over?.classList.add('over');
 });
-const endPress = e => {
+const endPress = async e => {
   clearTimeout(pressT); pressT = null;
-  if (drag && e.pointerId === drag.id) { drag.u.classList.remove('drag'); drag = null; noClickUntil = Date.now() + 300; }
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag; drag = null; noClickUntil = Date.now() + 300;
+  d.el.style.pointerEvents = 'none';
+  const cells = e.type === 'pointerup' ? dropAt(d.cat, e.clientX, e.clientY) : null;
+  if (cells) await saveLayout(cells);
+  renderHome();
 };
 ['pointerup', 'pointercancel'].forEach(t => $('cats').addEventListener(t, endPress));
 $('cats').addEventListener('contextmenu', e => e.preventDefault());
