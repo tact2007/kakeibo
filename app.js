@@ -210,6 +210,10 @@ async function renderHome() {
   const html = cs.map(c => c.id === 'other' ? `<div class="split">${chargeTile}${tile(c)}</div>` : tile(c));
   if (chargeTile && !cs.some(c => c.id === 'other')) html.push(chargeTile);   // 「その他」を隠していてもチャージは出す
   $('cats').innerHTML = html.join('');
+  // マスの数に合わせて列・行と文字の大きさを変え、下の残高が押し出されないようにする
+  const n = html.length, cols = n > 8 ? 3 : 2, rows = Math.ceil(n / cols);
+  $('cats').style.gridTemplateColumns = `repeat(${cols},minmax(0,1fr))`;
+  $('cats').dataset.dense = rows <= 3 && cols === 2 ? '0' : rows <= 4 && cols === 2 ? '1' : '2';
   const bal = await balances();
   $('icbal').innerHTML = wallets().map(w => `${esc(w.name)} <b class="${bal[w.id] < 0 ? 'neg' : ''}">${yen(bal[w.id])}</b>`).join(' ・ ');
 }
