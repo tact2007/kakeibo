@@ -214,3 +214,26 @@ body.arrange .drag{animation:none!important;transform:scale(1.06);opacity:.85;z-
 .m-pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border:0;-webkit-appearance:none;appearance:none}
 .m-now{display:block;margin:6px auto 0;height:34px;padding:0 16px;border-radius:99px;background:var(--key);color:var(--acc);font-weight:800;font-size:14px}
 .m-now[hidden]{display:none}
+.xdel{display:none;position:absolute;top:-8px;left:-8px;width:30px;height:30px;border-radius:50%;background:#6b7280;color:#fff;font-size:22px;font-weight:900;line-height:28px;text-align:center;z-index:2;box-shadow:0 1px 4px #0006}
+body.arrange .xdel{display:block}
+body.arrange #cats .cat{overflow:visible}
+
+/* マスが増えても画面に収める(下の残高を押し出さない) */
+.cats{min-height:0}
+#cats .cat{min-height:0}
+.split{min-height:0}
+.icbal{flex:none}
+#cats[data-dense="1"]{gap:10px}
+#cats[data-dense="1"] .cat{padding:10px 14px;border-radius:18px}
+#cats[data-dense="1"] .cat b{font-size:clamp(20px,6vw,26px)}
+#cats[data-dense="1"] .cat small{font-size:12px}
+#cats[data-dense="2"]{gap:8px}
+#cats[data-dense="2"] .cat{padding:8px 10px;border-radius:16px}
+#cats[data-dense="2"] .cat b{font-size:clamp(16px,4.6vw,20px)}
+#cats[data-dense="2"] .cat small{font-size:11px}
+#cats[data-dense="2"] .cat .flag{font-size:10px;padding:2px 6px;top:6px;right:6px}
+#cats[data-dense="2"] .split{gap:6px}
+#cats[data-dense="2"] .split .cat b{font-size:clamp(14px,4vw,18px)}
+#cats[data-dense="2"] .split .cat small{display:none}
+#cats[data-dense="2"] .split .cat{justify-content:center}
+#cats[data-dense="2"] .cat b{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}

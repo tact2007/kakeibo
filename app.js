@@ -201,7 +201,8 @@ async function renderHome() {
   const tile = c => {
     const sp = t.byCat[c.id] || 0, b = S.budgets[c.id], lv = level(sp, b);
     const flag = lv === 'x' ? `<span class="flag x">オーバー</span>` : lv === 'w' ? `<span class="flag w">あと${yen(b - sp)}</span>` : '';
-    return `<button class="cat" data-id="${esc(c.id)}" style="--c:${esc(c.color)}">${flag}<b>${esc(c.name)}</b><small>今月 ${yen(sp)}${b ? ' / ' + yen(b) : ''}</small></button>`;
+    const del = c.id === 'charge' ? '' : `<span class="xdel" data-del="${esc(c.id)}" aria-label="${esc(c.name)}を削除">−</span>`;
+    return `<button class="cat" data-id="${esc(c.id)}" style="--c:${esc(c.color)}">${del}${flag}<b>${esc(c.name)}</b><small>今月 ${yen(sp)}${b ? ' / ' + yen(b) : ''}</small></button>`;
   };
   // 「その他」のマスは上下に分けて、上をチャージにする(チャージをワンタップで)
   const chargeTile = wallets().length ? tile({ ...CHARGE, name: 'チャージ' }) : '';
@@ -209,6 +210,10 @@ async function renderHome() {
   const html = cs.map(c => c.id === 'other' ? `<div class="split">${chargeTile}${tile(c)}</div>` : tile(c));
   if (chargeTile && !cs.some(c => c.id === 'other')) html.push(chargeTile);   // 「その他」を隠していてもチャージは出す
   $('cats').innerHTML = html.join('');
+  // マスの数に合わせて列・行と文字の大きさを変え、下の残高が押し出されないようにする
+  const n = html.length, cols = n > 8 ? 3 : 2, rows = Math.ceil(n / cols);
+  $('cats').style.gridTemplateColumns = `repeat(${cols},minmax(0,1fr))`;
+  $('cats').dataset.dense = rows <= 3 && cols === 2 ? '0' : rows <= 4 && cols === 2 ? '1' : '2';
   const bal = await balances();
   $('icbal').innerHTML = wallets().map(w => `${esc(w.name)} <b class="${bal[w.id] < 0 ? 'neg' : ''}">${yen(bal[w.id])}</b>`).join(' ・ ');
 }
@@ -238,6 +243,13 @@ async function saveOrder() {
 $('arr-done').onclick = () => setArrange(false);
 $('cats').addEventListener('pointerdown', e => {
   const u = unitOf(e.target); if (!u) return;
+  const x = e.target.closest('[data-del]');
+  if (arranging && x) {   // 揺れている間の「−」でその場で削除
+    e.preventDefault();
+    const c = S.categories.find(c => c.id === x.dataset.del);
+    if (c) saveOrder().then(() => deleteCat(c, renderHome));
+    return;
+  }
   if (arranging) {   // 揺れている間は掴んで動かす
     if (unitId(u) === 'charge') return;
     e.preventDefault();
@@ -395,10 +407,15 @@ function toast(msg, bad, undo) {
 $('m-prev').onclick = () => { monthRef.setMonth(monthRef.getMonth() - 1); renderReview(); };
 $('m-next').onclick = () => { monthRef.setMonth(monthRef.getMonth() + 1); renderReview(); };
 // 年月をタップすると iPhone の回すピッカー(input type=month)で選べる
-$('m-input').addEventListener('change', e => {
-  const m = e.target.value.match(/^(\d{4})-(\d{2})$/); if (!m) return;
-  monthRef = new Date(+m[1], +m[2] - 1, 1); renderReview();
-});
+// ピッカーの「リセット」は値を空にするので、空になったら今月にする
+const pickMonth = e => {
+  const m = e.target.value.match(/^(\d{4})-(\d{2})$/);
+  const next = m ? new Date(+m[1], +m[2] - 1, 1) : (() => { const d = new Date(); d.setDate(1); return d; })();
+  if (next.getFullYear() === monthRef.getFullYear() && next.getMonth() === monthRef.getMonth() && m) return;
+  monthRef = next; renderReview();
+};
+$('m-input').addEventListener('input', pickMonth);
+$('m-input').addEventListener('change', pickMonth);
 $('m-now').onclick = () => { monthRef = new Date(); monthRef.setDate(1); renderReview(); };
 
 async function renderReview() {
@@ -408,6 +425,7 @@ async function renderReview() {
   $('m-title').textContent = `${monthRef.getFullYear()}年${monthRef.getMonth() + 1}月`;
   $('m-input').value = `${monthRef.getFullYear()}-${String(monthRef.getMonth() + 1).padStart(2, '0')}`;
   const nowD = new Date();
+  $('m-input').setAttribute('value', `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}`);   // リセットで戻る先も今月に
   $('m-now').hidden = monthRef.getFullYear() === nowD.getFullYear() && monthRef.getMonth() === nowD.getMonth();
 
   // 経過日数から月末見込み(今月のみ)
@@ -570,6 +588,16 @@ $('v-set').addEventListener('click', async e => {
     toast(`${rm.name} を外しました`, false, async () => { S.payments.splice(+d.pd, 0, rm); await saveS(); renderSettings(); });
   }
 });
+// カテゴリを削除(印を付けるだけ。過去の記録の名前は残る)。取り消し可
+async function deleteCat(c, after) {
+  if (visibleCats().length <= 1 && !c.hidden) { toast('カテゴリは1つ以上残してください', true); return; }
+  const budget = S.budgets[c.id];
+  c.deleted = true; delete S.budgets[c.id];
+  await saveS(); after();
+  toast(`${c.name} を削除しました(過去の記録は残ります)`, false, async () => {
+    c.deleted = false; if (budget) S.budgets[c.id] = budget; await saveS(); after();
+  });
+}
 // カテゴリの ⋮ メニュー(削除)
 $('c-edit').addEventListener('click', e => {
   const b = e.target.closest('[data-cm]'); if (!b) return;
@@ -581,12 +609,7 @@ $('c-edit').addEventListener('click', e => {
   sh.hidden = false;
   sh.onclick = ev => { if (ev.target === sh) sh.hidden = true; };
   $('cm-close').onclick = () => { sh.hidden = true; };
-  $('cm-del').onclick = async () => {
-    if (visibleCats().length <= 1 && !c.hidden) { toast('カテゴリは1つ以上残してください', true); return; }
-    c.deleted = true; delete S.budgets[c.id]; sh.hidden = true;
-    await saveS(); renderSettings();
-    toast(`${c.name} を削除しました(過去の記録は残ります)`, false, async () => { c.deleted = false; await saveS(); renderSettings(); });
-  };
+  $('cm-del').onclick = () => { sh.hidden = true; deleteCat(c, renderSettings); };
 });
 $('c-add').onclick = async () => {
   const palette = ['#ffd84d', '#7ee081', '#ff9f9f', '#8fd3ff', '#e0a4ff'];
