@@ -167,9 +167,11 @@ function renderSum(t) {
   const b = S.budgets.total;
   const pct = b ? Math.min(100, t.all / b * 100) : 0;
   const col = level(t.all, b) === 'x' ? 'var(--bad)' : level(t.all, b) === 'w' ? 'var(--warn)' : 'var(--ok)';
+  // PASMO・PayPay の残高で払った額(チャージで計上済みなので合計には入れず、下に小さく出す)
+  const walletSum = es => es.reduce((s, e) => s + (usesWallet(e) ? e.amount : 0), 0);
   $('sum').innerHTML =
-    `<span>今月</span><b>${yen(t.all)}</b>${b ? `<span>/ ${yen(b)}</span>` : ''}` +
-    `<span style="margin-left:auto">今日 <b style="font-size:17px">${yen(todaySum)}</b></span>` +
+    `<div class="tot"><div><span>今月</span><b>${yen(t.all)}</b>${b ? `<span>/ ${yen(b)}</span>` : ''}</div><small class="wal">残高利用 ${yen(walletSum(monthEntriesNow))}</small></div>` +
+    `<div class="tot r"><div><span>今日</span><b style="font-size:17px">${yen(todaySum)}</b></div><small class="wal">残高利用 ${yen(walletSum(todayEs))}</small></div>` +
     (b ? `<div class="meter"><i style="width:${pct}%;background:${col}"></i></div>` : '') +
     syncBadge();
 }
