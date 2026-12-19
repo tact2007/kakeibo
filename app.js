@@ -163,9 +163,6 @@ function renderSum(t) {
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
   const todayEs = monthEntriesNow.filter(e => e.ts >= today0.getTime());
   const todaySum = todayEs.reduce((s, e) => s + counted(e), 0);
-  // PASMO・PayPay の残高で払った分(チャージの時に数え済みなので合計には入れない)。0円に見えて戸惑わないよう横に出す
-  const walletSum = es => es.reduce((s, e) => s + (usesWallet(e) ? e.amount : 0), 0);
-  const wm = walletSum(monthEntriesNow), wt = walletSum(todayEs);
 
   const b = S.budgets.total;
   const pct = b ? Math.min(100, t.all / b * 100) : 0;
@@ -173,7 +170,6 @@ function renderSum(t) {
   $('sum').innerHTML =
     `<span>今月</span><b>${yen(t.all)}</b>${b ? `<span>/ ${yen(b)}</span>` : ''}` +
     `<span style="margin-left:auto">今日 <b style="font-size:17px">${yen(todaySum)}</b></span>` +
-    (wm ? `<div class="wal">残高払い 今月 ${yen(wm)} ・ 今日 ${yen(wt)}（チャージした時に計上済み）</div>` : '') +
     (b ? `<div class="meter"><i style="width:${pct}%;background:${col}"></i></div>` : '') +
     syncBadge();
 }
@@ -578,8 +574,8 @@ $('x-in').onchange = async e => {
 
 // ---- バージョンと更新履歴 ----
 const fmtDate = d => { const m = d.match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{1,2}:\d{2}))?/); return m ? `${m[1]}年${+m[2]}月${+m[3]}日${m[4] ? ' ' + m[4] : ''}` : d; };
-const relBlock = r => `<div class="rel"><h4>${esc(r.v)} <small>${esc(fmtDate(r.date))}</small></h4><ul>${r.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`;
-$('ver').innerHTML = `<span>バージョン</span><b>${esc(CHANGELOG[0].v)}</b><small>${esc(fmtDate(CHANGELOG[0].date).replace(/^\d+年/, ''))} 更新 ›</small>`;
+const relBlock = r => `<div class="rel"><h4>ver ${esc(r.v)} <small>${esc(fmtDate(r.date))}</small></h4><ul>${r.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`;
+$('ver').innerHTML = `<span>バージョン</span><b>ver ${esc(CHANGELOG[0].v)}</b><small>${esc(fmtDate(CHANGELOG[0].date).replace(/^\d+年/, ''))} 更新 ›</small>`;
 function openRelease(all) {
   const sh = $('sheet');
   sh.innerHTML = `<div class="in">${all ? '<h4>これまでの更新</h4>' + CHANGELOG.map(relBlock).join('') :
