@@ -395,10 +395,15 @@ function toast(msg, bad, undo) {
 $('m-prev').onclick = () => { monthRef.setMonth(monthRef.getMonth() - 1); renderReview(); };
 $('m-next').onclick = () => { monthRef.setMonth(monthRef.getMonth() + 1); renderReview(); };
 // 年月をタップすると iPhone の回すピッカー(input type=month)で選べる
-$('m-input').addEventListener('change', e => {
-  const m = e.target.value.match(/^(\d{4})-(\d{2})$/); if (!m) return;
-  monthRef = new Date(+m[1], +m[2] - 1, 1); renderReview();
-});
+// ピッカーの「リセット」は値を空にするので、空になったら今月にする
+const pickMonth = e => {
+  const m = e.target.value.match(/^(\d{4})-(\d{2})$/);
+  const next = m ? new Date(+m[1], +m[2] - 1, 1) : (() => { const d = new Date(); d.setDate(1); return d; })();
+  if (next.getFullYear() === monthRef.getFullYear() && next.getMonth() === monthRef.getMonth() && m) return;
+  monthRef = next; renderReview();
+};
+$('m-input').addEventListener('input', pickMonth);
+$('m-input').addEventListener('change', pickMonth);
 $('m-now').onclick = () => { monthRef = new Date(); monthRef.setDate(1); renderReview(); };
 
 async function renderReview() {
@@ -408,6 +413,7 @@ async function renderReview() {
   $('m-title').textContent = `${monthRef.getFullYear()}年${monthRef.getMonth() + 1}月`;
   $('m-input').value = `${monthRef.getFullYear()}-${String(monthRef.getMonth() + 1).padStart(2, '0')}`;
   const nowD = new Date();
+  $('m-input').setAttribute('value', `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}`);   // リセットで戻る先も今月に
   $('m-now').hidden = monthRef.getFullYear() === nowD.getFullYear() && monthRef.getMonth() === nowD.getMonth();
 
   // 経過日数から月末見込み(今月のみ)
