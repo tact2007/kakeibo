@@ -113,10 +113,10 @@ const level = (spent, budget) => !budget ? '' : spent > budget ? 'x' : spent >= 
 // ---- 画面切替 ----
 function show(v) {
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('on', el.id === 'v-' + v));
-  document.body.classList.toggle('focus', v === 'amount' || v === 'pay' || v === 'other');
+  document.body.classList.toggle('focus', v === 'amount' || v === 'pay');
   if (document.body.classList.contains('focus')) $('toast').className = '';   // 入力中はお知らせを閉じる
   document.querySelectorAll('#tabs button').forEach(b =>
-    b.classList.toggle('on', b.dataset.v === v || (b.dataset.v === 'home' && (v === 'amount' || v === 'pay' || v === 'other'))));
+    b.classList.toggle('on', b.dataset.v === v || (b.dataset.v === 'home' && (v === 'amount' || v === 'pay'))));
   if (v === 'home') renderHome();
   if (v === 'review') renderReview();
   if (v === 'set') renderSettings();
@@ -158,23 +158,29 @@ async function renderHome() {
   monthEntriesNow = await loadThisMonth();
   const t = totals(monthEntriesNow);
   renderSum(t);
-  $('cats').innerHTML = visibleCats().map(c => {
+  const tile = c => {
     const sp = t.byCat[c.id] || 0, b = S.budgets[c.id], lv = level(sp, b);
     const flag = lv === 'x' ? `<span class="flag x">オーバー</span>` : lv === 'w' ? `<span class="flag w">あと${yen(b - sp)}</span>` : '';
     return `<button class="cat" data-id="${esc(c.id)}" style="--c:${esc(c.color)}">${flag}<b>${esc(c.name)}</b><small>今月 ${yen(sp)}${b ? ' / ' + yen(b) : ''}</small></button>`;
-  }).join('');
+  };
+  // 「その他」のマスは上下に分けて、上をチャージにする(チャージをワンタップで)
+  const chargeTile = wallets().length ? tile({ ...CHARGE, name: 'チャージ' }) : '';
+  const cs = visibleCats();
+  const html = cs.map(c => c.id === 'other' ? `<div class="split">${chargeTile}${tile(c)}</div>` : tile(c));
+  if (chargeTile && !cs.some(c => c.id === 'other')) html.push(chargeTile);   // 「その他」を隠していてもチャージは出す
+  $('cats').innerHTML = html.join('');
   const bal = await balances();
   $('icbal').innerHTML = wallets().map(w => `${esc(w.name)} <b class="${bal[w.id] < 0 ? 'neg' : ''}">${yen(bal[w.id])}</b>`).join(' ・ ');
 }
 $('v-home').addEventListener('click', e => {
   const b = e.target.closest('.cat'); if (!b) return;
-  if (b.dataset.id === 'other') show('other');   // その他 → 支出かチャージかを選ぶ
-  else startEntry(b.dataset.id);
+  startEntry(b.dataset.id);
 });
 
 function startEntry(catId) {
   const c = catOf(catId), isCharge = c.id === 'charge';
   Object.assign(draft, { cat: c.id, charge: isCharge, digits: '', dayOffset: 0, geo: null });
+  $('memo').value = '';
   $('a-cat').textContent = c.name;
   $('a-cat').style.setProperty('--c', c.color);
   renderAmount(); renderDay();
@@ -234,15 +240,15 @@ function goPay() {
   $('p-sum').style.setProperty('--c', c.color);
   const last = S.lastPay[draft.cat];
   // チャージは、チャージ代を何で払ったかを選ぶ(交通系IC自身は出さない)
+  // 「その他」だけ、何に使ったかを書く欄を出す(空でも保存できる)
+  $('memo-box').hidden = draft.cat !== 'other';
   $('ask').textContent = draft.charge ? `${wallets()[0]?.name || '交通系IC'}へのチャージを何で払った？` : '何で払った？';
   $('pays').innerHTML = (draft.charge ? S.payments.filter(p => !p.transit) : S.payments).map(p =>
     `<button class="pay${p.id === last ? ' last' : ''}" data-id="${esc(p.id)}">${esc(p.name)}${p.id === last ? '<small>前回</small>' : ''}</button>`).join('');
   show('pay');
 }
 $('p-back').onclick = () => show('amount');
-$('o-back').onclick = () => show('home');
-$('o-exp').onclick = () => startEntry('other');
-$('o-charge').onclick = () => startEntry('charge');
+$('memo').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });   // 完了でキーボードを閉じて払い方を押せるように
 let busy = false;   // 連打で二重に記録しない
 $('pays').addEventListener('click', async e => {
   const b = e.target.closest('.pay'); if (!b || busy) return;
@@ -254,10 +260,12 @@ async function savePay(b) {
   if (draft.dayOffset) now.setDate(now.getDate() - draft.dayOffset);
   const pay = b.dataset.id;
   const kind = draft.charge ? 'charge' : 'expense';
+  const memo = draft.cat === 'other' ? $('memo').value.trim() : '';
   const entry = await saving(store.addEntry({
     ts: now.getTime(), amount: +draft.digits, kind, pay, ...(draft.charge ? { to: wallets()[0]?.id || 'ic' } : {}),
     cat: draft.cat,
     ...(draft.geo ? { geo: draft.geo } : {}),
+    ...(memo ? { memo } : {}),
   }));
   if (!entry) return;
   S.lastPay[draft.cat] = b.dataset.id; saveS();
@@ -266,7 +274,7 @@ async function savePay(b) {
   // 予算チェック
   const t = totals(monthEntriesNow), c = catOf(entry.cat);
   const cb = S.budgets[entry.cat], tb = S.budgets.total;
-  let msg = `${c.name} ${yen(entry.amount)} を記録`, bad = false;
+  let msg = `${memo || c.name} ${yen(entry.amount)} を記録`, bad = false;
   if (kind === 'charge') msg = `${payOf(entry.to).name}に ${yen(entry.amount)} チャージ ・ 残高 ${yen((await balances())[entry.to] ?? 0)}`;
   else if (isWallet(pay)) msg = `${c.name} ${yen(entry.amount)} を記録 ・ ${payOf(pay).name}残高 ${yen((await balances())[pay])}`;
   if (entry.ts >= monthRange(new Date())[0]) {
@@ -526,7 +534,7 @@ await renderHome();
 route(q);
 // ウィジェットのリンク(…#food)で開いたとき、そのカテゴリのテンキーへ
 function route(h) {
-  if (h === 'review' || h === 'set' || h === 'other') show(h);
+  if (h === 'review' || h === 'set') show(h);
   else if (h && (h === 'charge' || S.categories.find(c => c.id === h))) startEntry(h);
 };
 addEventListener('hashchange', () => route(location.hash.slice(1)));

@@ -33,7 +33,7 @@ create policy own_settings on settings for all using (auth.uid() = user_id) with
 - エントリ: `{id, ts, amount, cat, pay, kind, geo?, memo?, createdAt, updatedAt, deleted}`
   - kind: `charge` 交通系ICへのチャージ（ここで支出に数える。`pay` はチャージ代の払い方、`to` はチャージ先）/ `expense` 支出（交通系ICなど「残高」ありで払った分は今月の支出合計に入れず残高から引く。カテゴリ別・カテゴリ予算には入れる）
   - 残高 = 開始残高 + チャージ − ICでの支払い。設定で今の残高を入れると開始残高を逆算
-  - チャージは「その他」→「チャージ」から。入口 URL `#other` / `#charge`
+  - チャージは入力画面の「チャージ」(「その他」の上半分)から。入口 URL `#charge`。`#other` は「その他」の支出(用途メモ欄つき)
 - updatedAt と論理削除(deleted)は同期用。同じ id は updatedAt が新しい方を残す。
 
 ## 更新時
