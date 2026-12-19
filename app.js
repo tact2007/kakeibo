@@ -1,0 +1,507 @@
+import { Store, uid } from './store.js';
+
+const $ = id => document.getElementById(id);
+const yen = n => '¥' + Math.round(n).toLocaleString('ja-JP');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MAX_DIGITS = 7;
+
+const DEFAULTS = {
+  v: 1,
+  categories: [
+    { id: 'food', name: '食費', color: '#ff8a4c' },
+    { id: 'misc', name: '雑費', color: '#b892ff' },
+    { id: 'transport', name: '交通費', color: '#4aa8ff' },
+    { id: 'social', name: '交際費', color: '#ff6b9a' },
+    { id: 'daily', name: '日用品', color: '#3dd6b5' },
+    { id: 'other', name: 'その他', color: '#c3cad6' },
+  ],
+  payments: [
+    { id: 'cash', name: '現金' },
+    { id: 'card', name: 'カード' },
+    { id: 'ic', name: '交通系IC', transit: true },
+    { id: 'paypay', name: 'PayPay' },
+    { id: 'emoney', name: 'その他電子' },
+  ],
+  budgets: {},          // { total: 80000, food: 30000, ... }
+  geo: true,
+  icStart: 0,          // 記録を始めた時点の交通系IC残高(設定の「今の残高」から逆算)
+  lastPay: {},          // カテゴリごとの前回の支払い方法
+};
+
+const store = await new Store().init();
+let S = { ...DEFAULTS, ...(await store.getSettings() || {}) };
+const saveS = () => store.saveSettings(S).catch(() => toast('設定を保存できませんでした', true));
+// 他の端末で記録・変更されたら画面を更新(入力中は邪魔しない)
+store.onChange = async () => {
+  const cs = await store.getSettings();   // 他の端末から届いた分
+  if (cs) S = { ...DEFAULTS, ...cs };
+  const on = document.querySelector('.view.on')?.id;
+  if (on === 'v-home') renderHome();
+  else if (on === 'v-review' && $('sheet').hidden) renderReview();
+};
+
+// ---- 状態 ----
+const draft = { cat: null, digits: '', dayOffset: 0, geo: null };
+let monthRef = new Date(); monthRef.setDate(1);
+let monthEntries = [];
+
+const monthRange = d => {
+  const a = new Date(d.getFullYear(), d.getMonth(), 1);
+  const b = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+  return [a.getTime(), b.getTime()];
+};
+const catOf = id => S.categories.find(c => c.id === id) || { id, name: '(削除済み)', color: '#888' };
+const payOf = id => S.payments.find(p => p.id === id) || { id, name: '(削除済み)' };
+const visibleCats = () => S.categories.filter(c => !c.hidden);
+
+async function loadThisMonth() {
+  const [a, b] = monthRange(new Date());
+  return store.listEntries(a, b);
+}
+// エントリの種別 kind:
+//   'expense' 通常の支出
+//   'charge'  「交通費」カテゴリ = 交通系ICへのチャージ(支出に計上し、残高を増やす)
+//   'ic'      交通系ICでの支払い(チャージ時に計上済みなので支出に含めない利用記録)
+const kindOf = e => e.kind || 'expense';
+// 交通費カテゴリはチャージの役割
+const isChargeCat = id => id === 'transport';
+// IC残高 = 開始残高 + チャージ合計 − IC払い合計
+const icNet = es => es.reduce((s, e) => s + (kindOf(e) === 'charge' ? e.amount : kindOf(e) === 'ic' ? -e.amount : 0), 0);
+const icBalance = async () => (S.icStart || 0) + icNet(await store.listEntries(0, Number.MAX_SAFE_INTEGER));
+const isTransitPay = id => !!payOf(id).transit;
+function totals(entries) {
+  const byCat = {}, byPay = {}, icByCat = {}; let all = 0, ic = 0, charge = 0;
+  // byCat: カテゴリで使った額(IC払いも含む。カテゴリ予算はこれで判定)
+  // all:   今月の支出 = 通常の支出 + チャージ(IC払いはチャージで計上済みなので入れない)
+  for (const e of entries) {
+    byCat[e.cat] = (byCat[e.cat] || 0) + e.amount;
+    if (kindOf(e) === 'ic') { ic += e.amount; icByCat[e.cat] = (icByCat[e.cat] || 0) + e.amount; continue; }
+    if (kindOf(e) === 'charge') charge += e.amount;
+    byPay[e.pay] = (byPay[e.pay] || 0) + e.amount;
+    all += e.amount;
+  }
+  return { byCat, byPay, all, ic, icByCat, charge };
+}
+const level = (spent, budget) => !budget ? '' : spent > budget ? 'x' : spent >= budget * 0.8 ? 'w' : '';
+
+// ---- 画面切替 ----
+function show(v) {
+  document.querySelectorAll('.view').forEach(el => el.classList.toggle('on', el.id === 'v-' + v));
+  document.body.classList.toggle('focus', v === 'amount' || v === 'pay');
+  document.querySelectorAll('#tabs button').forEach(b =>
+    b.classList.toggle('on', b.dataset.v === v || (b.dataset.v === 'home' && (v === 'amount' || v === 'pay'))));
+  if (v === 'home') renderHome();
+  if (v === 'review') renderReview();
+  if (v === 'set') renderSettings();
+}
+$('tabs').addEventListener('click', e => { const v = e.target.closest('button')?.dataset.v; if (v) show(v); });
+
+// ---- ヘッダ(今月の合計) ----
+function renderSum(t) {
+  const today0 = new Date(); today0.setHours(0, 0, 0, 0);
+  const todaySum = monthEntriesNow.filter(e => e.ts >= today0.getTime() && kindOf(e) !== 'ic').reduce((s, e) => s + e.amount, 0);
+  const b = S.budgets.total;
+  const pct = b ? Math.min(100, t.all / b * 100) : 0;
+  const col = level(t.all, b) === 'x' ? 'var(--bad)' : level(t.all, b) === 'w' ? 'var(--warn)' : 'var(--ok)';
+  $('sum').innerHTML =
+    `<span>今月</span><b>${yen(t.all)}</b>${b ? `<span>/ ${yen(b)}</span>` : ''}` +
+    `<span style="margin-left:auto">今日 <b style="font-size:17px">${yen(todaySum)}</b></span>` +
+    (b ? `<div class="meter"><i style="width:${pct}%;background:${col}"></i></div>` : '') +
+    syncBadge();
+}
+function syncBadge() {
+  const st = store.sync.state;
+  if (st === 'error' || (st === 'sending' && store.pending)) return `<button id="sync" class="sync${st === 'error' ? ' x' : ''}">${st === 'error' ? '未送信' : '送信中'} ${store.pending}件</button>`;
+  if (st === 'login') return `<button id="sync" class="sync" data-go="set">同期オフ（設定でログイン）</button>`;
+  return '';
+}
+$('sum').addEventListener('click', e => {
+  if (e.target.id !== 'sync') return;
+  if (e.target.dataset.go) return show(e.target.dataset.go);
+  store.retry(); toast('送り直しています');
+});
+store.onStatus = () => {
+  if (monthEntriesNow) renderSum(totals(monthEntriesNow));
+  if ($('v-set').classList.contains('on')) renderSync();
+};
+
+// ---- 1. カテゴリ ----
+let monthEntriesNow = [];
+async function renderHome() {
+  monthEntriesNow = await loadThisMonth();
+  const t = totals(monthEntriesNow);
+  renderSum(t);
+  $('cats').innerHTML = visibleCats().map(c => {
+    const sp = t.byCat[c.id] || 0, b = S.budgets[c.id], lv = level(sp, b);
+    const flag = lv === 'x' ? `<span class="flag x">オーバー</span>` : lv === 'w' ? `<span class="flag w">あと${yen(b - sp)}</span>` : '';
+    return `<button class="cat" data-id="${esc(c.id)}" style="--c:${esc(c.color)}">${flag}<b>${esc(c.name)}</b><small>今月 ${yen(sp)}${b ? ' / ' + yen(b) : ''}</small></button>`;
+  }).join('');
+  const bal = await icBalance();
+  $('icbal').innerHTML = `交通系IC残高 <b class="${bal < 0 ? 'neg' : ''}">${yen(bal)}</b>` + (t.ic ? ` ・ 今月のIC払い <b>${yen(t.ic)}</b>` : '');
+}
+$('v-home').addEventListener('click', e => {
+  const b = e.target.closest('.cat'); if (!b) return;
+  startEntry(b.dataset.id);
+});
+
+function startEntry(catId) {
+  if (catId === 'charge') catId = 'transport';   // 旧URL互換
+  const c = catOf(catId), isCharge = isChargeCat(c.id);
+  Object.assign(draft, { cat: c.id, charge: isCharge, digits: '', dayOffset: 0, geo: null });
+  $('a-cat').textContent = isCharge ? `${c.name}（ICチャージ）` : c.name;
+  $('a-cat').style.setProperty('--c', c.color);
+  renderAmount(); renderDay();
+  show('amount');
+  if (S.geo && navigator.geolocation) {   // 金額を打っている間に位置を取りにいく
+    try {
+      navigator.geolocation.getCurrentPosition(
+        p => { draft.geo = { lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5), acc: Math.round(p.coords.accuracy) }; },
+        () => {}, { enableHighAccuracy: false, timeout: 8000, maximumAge: 120000 });
+    } catch {}
+  }
+}
+
+// ---- 2. テンキー ----
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'];
+$('pad').innerHTML = KEYS.map(k => `<button data-k="${k}" class="${k === '⌫' || k === '00' ? 'fn' : ''}" aria-label="${k === '⌫' ? '1文字消す' : k}">${k}</button>`).join('');
+function press(k) {
+  if (k === '⌫') draft.digits = draft.digits.slice(0, -1);
+  else if (k === 'C') draft.digits = '';
+  else {
+    const n = (draft.digits + k).replace(/^0+/, '');
+    if (n.length <= MAX_DIGITS) draft.digits = n;
+  }
+  renderAmount();
+}
+function renderAmount() {
+  const n = +draft.digits || 0;
+  $('a-val').textContent = yen(n);
+  $('a-next').disabled = n <= 0;
+}
+// pointerdown で即反応(iOS のクリック遅延を避ける)
+let holdT;
+$('pad').addEventListener('pointerdown', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  e.preventDefault();
+  b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 90);
+  press(b.dataset.k);
+  if (b.dataset.k === '⌫') holdT = setTimeout(() => press('C'), 500); // 長押しで全消し
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(t => $('pad').addEventListener(t, () => clearTimeout(holdT)));
+document.addEventListener('keydown', e => {
+  if (!$('v-amount').classList.contains('on')) return;
+  if (/^\d$/.test(e.key)) press(e.key);
+  else if (e.key === 'Backspace') press('⌫');
+  else if (e.key === 'Enter' && !$('a-next').disabled) goPay();
+});
+$('a-back').onclick = () => show('home');
+const DAYS = ['今日', '昨日', 'おととい'];
+function renderDay() { $('a-day').textContent = DAYS[draft.dayOffset]; $('a-day').classList.toggle('past', draft.dayOffset > 0); }
+$('a-day').onclick = () => { draft.dayOffset = (draft.dayOffset + 1) % DAYS.length; renderDay(); };
+$('a-next').onclick = goPay;
+
+// ---- 3. 支払い方法 ----
+function goPay() {
+  const c = catOf(draft.cat);
+  $('p-sum').textContent = `${c.name}  ${yen(+draft.digits)}`;
+  $('p-sum').style.setProperty('--c', c.color);
+  const last = S.lastPay[draft.cat];
+  // チャージは交通系IC以外で払う
+  $('pays').innerHTML = S.payments.filter(p => !(draft.charge && p.transit)).map(p =>
+    `<button class="pay${p.id === last ? ' last' : ''}" data-id="${esc(p.id)}">${esc(p.name)}${p.id === last ? '<small>前回</small>' : ''}</button>`).join('');
+  show('pay');
+}
+$('p-back').onclick = () => show('amount');
+let busy = false;   // 連打で二重に記録しない
+$('pays').addEventListener('click', async e => {
+  const b = e.target.closest('.pay'); if (!b || busy) return;
+  busy = true;
+  try { await savePay(b); } finally { busy = false; }
+});
+async function savePay(b) {
+  const now = new Date();
+  if (draft.dayOffset) now.setDate(now.getDate() - draft.dayOffset);
+  const pay = b.dataset.id;
+  const kind = draft.charge ? 'charge' : isTransitPay(pay) ? 'ic' : 'expense';   // チャージ画面にはICは出さない
+  const entry = await saving(store.addEntry({
+    ts: now.getTime(), amount: +draft.digits, kind, pay,
+    cat: draft.cat,
+    ...(draft.geo ? { geo: draft.geo } : {}),
+  }));
+  if (!entry) return;
+  S.lastPay[draft.cat] = b.dataset.id; saveS();
+  await renderHome();
+  show('home');
+  // 予算チェック
+  const t = totals(monthEntriesNow), c = catOf(entry.cat);
+  const cb = S.budgets[entry.cat], tb = S.budgets.total;
+  let msg = `${c.name} ${yen(entry.amount)} を記録`, bad = false;
+  if (kind === 'charge') msg = `${c.name}（チャージ）${yen(entry.amount)} ・ IC残高 ${yen(await icBalance())}`;
+  if (kind === 'ic') msg = `${c.name} ${yen(entry.amount)} をIC払いで記録 ・ IC残高 ${yen(await icBalance())}`;
+  if (entry.ts >= monthRange(new Date())[0]) {
+    if (cb && t.byCat[entry.cat] > cb) { msg += `。${c.name}が予算オーバー（+${yen(t.byCat[entry.cat] - cb)}）`; bad = true; }
+    else if (tb && kind !== 'ic' && t.all > tb) { msg += `。今月の予算オーバー（+${yen(t.all - tb)}）`; bad = true; }
+  }
+  toast(msg, bad, async () => { await saving(store.deleteEntry(entry)); renderHome(); });
+}
+
+// 保存の失敗(圏外など)を知らせる
+async function saving(p) {
+  try { return await p; } catch (err) { toast('保存できませんでした。電波を確認してもう一度', true); return null; }
+}
+
+// ---- トースト(取り消し付き) ----
+let toastT;
+function toast(msg, bad, undo) {
+  const el = $('toast');
+  el.className = 'on' + (bad ? ' x' : '');
+  el.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button>取り消す</button>' : ''}`;
+  if (undo) el.querySelector('button').onclick = async () => { el.className = ''; await undo(); toast('取り消しました'); };
+  clearTimeout(toastT); toastT = setTimeout(() => el.className = '', bad ? 6000 : 4000);
+}
+
+// ---- 振り返り ----
+$('m-prev').onclick = () => { monthRef.setMonth(monthRef.getMonth() - 1); renderReview(); };
+$('m-next').onclick = () => { monthRef.setMonth(monthRef.getMonth() + 1); renderReview(); };
+
+async function renderReview() {
+  const [a, b] = monthRange(monthRef);
+  monthEntries = (await store.listEntries(a, b)).sort((x, y) => y.ts - x.ts);
+  const t = totals(monthEntries);
+  $('m-title').textContent = `${monthRef.getFullYear()}年${monthRef.getMonth() + 1}月`;
+
+  // 経過日数から月末見込み(今月のみ)
+  const now = new Date(), isNow = now.getTime() >= a && now.getTime() < b;
+  const days = new Date(monthRef.getFullYear(), monthRef.getMonth() + 1, 0).getDate();
+  const tb = S.budgets.total;
+  const over = visibleCats().filter(c => level(t.byCat[c.id] || 0, S.budgets[c.id]) === 'x');
+  const warn = visibleCats().filter(c => level(t.byCat[c.id] || 0, S.budgets[c.id]) === 'w');
+  $('r-alert').innerHTML =
+    (tb && t.all > tb ? `<div class="alert">全体で ${yen(t.all - tb)} オーバーしています</div>` : '') +
+    over.map(c => `<div class="alert">${esc(c.name)}が ${yen(t.byCat[c.id] - S.budgets[c.id])} オーバー</div>`).join('') +
+    warn.map(c => `<div class="alert w">${esc(c.name)}はあと ${yen(S.budgets[c.id] - t.byCat[c.id])}</div>`).join('');
+
+  let sub = `${monthEntries.length}件`;
+  if (tb) sub += tb >= t.all ? ` ・ 残り ${yen(tb - t.all)}` : ` ・ 予算 ${yen(tb)}`;
+  if (isNow && tb && tb > t.all) {
+    const left = days - now.getDate() + 1;
+    sub += ` ・ 1日あたり ${yen((tb - t.all) / left)} 使えます`;
+  }
+  $('r-total').innerHTML = `<div class="big">${yen(t.all)}</div><div class="note">${sub}</div>` +
+    (tb ? `<div class="rows"><div class="r" style="--c:var(--ok);border:0;padding-bottom:0">${meter(t.all, tb, level(t.all, tb))}</div></div>` : '');
+
+  const cats = [...S.categories].filter(c => !c.hidden || t.byCat[c.id]);
+  Object.keys(t.byCat).forEach(id => { if (!cats.find(c => c.id === id)) cats.push(catOf(id)); });
+  cats.sort((x, y) => (t.byCat[y.id] || 0) - (t.byCat[x.id] || 0));
+  const catSum = Object.values(t.byCat).reduce((a, v) => a + v, 0);
+  $('r-cats').innerHTML = cats.map(c => {
+    const sp = t.byCat[c.id] || 0, bd = S.budgets[c.id], lv = level(sp, bd);
+    const icPart = t.icByCat[c.id] ? ` ・ うちIC払い ${yen(t.icByCat[c.id])}` : '';
+    const meta = bd ? (lv === 'x' ? `<div class="meta x">予算 ${yen(bd)} ・ ${yen(sp - bd)} オーバー${icPart}</div>` : `<div class="meta">予算 ${yen(bd)} ・ 残り ${yen(bd - sp)}${icPart}</div>`) :
+      `<div class="meta">${catSum ? Math.round(sp / catSum * 100) : 0}%${icPart}</div>`;
+    return `<div class="r" style="--c:${esc(c.color)}"><span class="dot"></span><span class="nm">${esc(c.name)}</span><span class="am">${yen(sp)}</span>${meter(sp, bd || catSum, lv)}${meta}</div>`;
+  }).join('') || '<div class="empty">まだ記録がありません</div>';
+
+  const allE = await store.listEntries(0, Number.MAX_SAFE_INTEGER);
+  const bal = (S.icStart || 0) + icNet(allE);
+  $('r-ic').innerHTML =
+    `<div class="r" style="--c:#4aa8ff"><span class="dot"></span><span class="nm">チャージ（＝交通費）</span><span class="am">${yen(t.charge)}</span></div>` +
+    `<div class="r" style="--c:var(--mute)"><span class="dot"></span><span class="nm">ICで支払い（支出外）</span><span class="am">${yen(t.ic)}</span>` +
+    `<div class="meta">${Object.entries(t.icByCat).map(([id, v]) => `${esc(catOf(id).name)} ${yen(v)}`).join(' ・ ') || 'なし'}</div></div>` +
+    `<div class="r" style="--c:var(--mute)"><span class="dot"></span><span class="nm">IC残高</span><span class="am">${yen(bal)}</span>` +
+    `<div class="meta">チャージ合計 − IC払い合計（＋記録前の残高）。カードとずれたら設定で今の残高を入れると合わせます</div></div>`;
+
+  $('r-pays').innerHTML = Object.entries(t.byPay).sort((x, y) => y[1] - x[1]).map(([id, v]) =>
+    `<div class="r" style="--c:var(--mute)"><span class="dot"></span><span class="nm">${esc(payOf(id).name)}</span><span class="am">${yen(v)}</span>${meter(v, t.all)}</div>`
+  ).join('') || '<div class="empty">—</div>';
+
+  // 明細(日ごと)
+  const groups = new Map();
+  for (const e of monthEntries) {
+    const d = new Date(e.ts), k = `${d.getMonth() + 1}/${d.getDate()}（${'日月火水木金土'[d.getDay()]}）`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(e);
+  }
+  $('r-list').innerHTML = [...groups].map(([k, es]) =>
+    `<div class="day-h"><span>${k}</span><span>${yen(es.reduce((s, e) => s + (kindOf(e) === 'ic' ? 0 : e.amount), 0))}</span></div>` +
+    es.map(e => {
+      const k = kindOf(e), c = catOf(e.cat), d = new Date(e.ts);
+      const tag = k === 'ic' ? ' ・ 支出外' : k === 'charge' ? ' ・ チャージ' : '';
+      const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+      return `<button class="ent" data-id="${esc(e.id)}" style="--c:${esc(c.color)}"><span class="dot"></span><span>${esc(c.name)}<small>${hm} ・ ${esc(payOf(e.pay).name)}${tag}${e.geo ? ' ・ 📍' : ''}${e.memo ? ' ・ ' + esc(e.memo) : ''}</small></span><b${k === 'ic' ? ' class="off"' : ''}>${yen(e.amount)}</b></button>`;
+    }).join('')
+  ).join('') || '<div class="empty">この月の記録はありません</div>';
+}
+function meter(v, max, lv = '') {
+  const pct = max ? Math.min(100, v / max * 100) : 0;
+  return `<div class="meter ${lv}"><i style="width:${pct}%"></i></div>`;
+}
+$('r-list').addEventListener('click', e => {
+  const b = e.target.closest('.ent'); if (!b) return;
+  openEdit(monthEntries.find(x => x.id === b.dataset.id));
+});
+
+// ---- 修正シート ----
+function openEdit(en) {
+  if (!en) return;
+  const ed = { ...en };
+  const d = new Date(en.ts);
+  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const sh = $('sheet');
+  const geoLink = en.geo ? `<p class="note"><a href="https://maps.apple.com/?ll=${en.geo.lat},${en.geo.lng}&q=${encodeURIComponent('支払い場所')}" target="_blank" rel="noopener">📍 地図で見る</a></p>` : '';
+  sh.innerHTML = `<div class="in">
+    <h4>金額</h4><input id="e-amt" inputmode="numeric" value="${en.amount}">
+    <h4>カテゴリ</h4><div class="picks" id="e-cat">${S.categories.map(c => `<button data-id="${esc(c.id)}" class="${c.id === en.cat ? 'on' : ''}">${esc(c.name)}</button>`).join('')}</div>
+    <h4>支払い方法</h4><div class="picks" id="e-pay">${S.payments.map(p => `<button data-id="${esc(p.id)}" class="${p.id === en.pay ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>
+    <h4>日時</h4><input id="e-ts" type="datetime-local" value="${local}" style="font-size:17px">
+    <h4>メモ</h4><input id="e-memo" value="${esc(en.memo || '')}" placeholder="なくてOK" style="font-size:17px">
+    ${geoLink}
+    <div class="acts"><button class="rm" id="e-del">削除</button><button class="ok" id="e-ok">保存</button></div>
+  </div>`;
+  sh.hidden = false;
+  const pick = (id, key) => $(id).onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    ed[key] = b.dataset.id;
+    $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  };
+  pick('e-cat', 'cat'); pick('e-pay', 'pay');
+  sh.onclick = e => { if (e.target === sh) sh.hidden = true; };
+  $('e-del').onclick = async () => {
+    if (!(await saving(store.deleteEntry(en)))) return; sh.hidden = true; renderReview();
+    toast(`${yen(en.amount)} を削除`, false, async () => { await saving(store.restoreEntry(en)); renderReview(); });
+  };
+  $('e-ok').onclick = async () => {
+    const amt = parseInt(($('e-amt').value || '').replace(/[^\d]/g, ''), 10);
+    if (!(amt > 0)) { $('e-amt').focus(); return; }
+    const ts = $('e-ts').value ? new Date($('e-ts').value).getTime() : en.ts;
+    const kind = isTransitPay(ed.pay) ? 'ic' : isChargeCat(ed.cat) ? 'charge' : 'expense';
+    if (!(await saving(store.updateEntry({ ...ed, kind, amount: amt, ts, memo: $('e-memo').value.trim() })))) return;
+    sh.hidden = true; renderReview(); toast('修正しました');
+  };
+}
+
+// ---- 設定 ----
+const numIn = v => v ? String(v) : '';
+const parseYen = s => { const n = parseInt(String(s).replace(/[^\d]/g, ''), 10); return n > 0 ? n : undefined; };
+
+function renderSettings() {
+  $('b-total').value = numIn(S.budgets.total);
+  $('b-cats').innerHTML = visibleCats().map(c =>
+    `<label class="row"><span>${esc(c.name)}</span><input data-b="${esc(c.id)}" inputmode="numeric" placeholder="なし" value="${numIn(S.budgets[c.id])}"></label>`).join('');
+  $('c-edit').innerHTML = S.categories.map((c, i) =>
+    `<div class="row"><input type="color" data-ci="${i}" value="${esc(c.color)}" aria-label="色"><input class="nm" data-cn="${i}" value="${esc(c.name)}" aria-label="名前">` +
+    `<input type="checkbox" class="sw" data-ch="${i}" ${c.hidden ? '' : 'checked'} aria-label="表示"></div>`).join('') +
+    `<p class="note">右のスイッチで入力画面に出すかを切り替え。消しても過去の記録は残ります。</p>`;
+  $('pm-edit').innerHTML = S.payments.map((p, i) =>
+    `<div class="row"><input class="nm" data-pn="${i}" value="${esc(p.name)}" aria-label="名前"><label class="mini"><input type="checkbox" class="sw" data-pt="${i}" ${p.transit ? 'checked' : ''} aria-label="交通系ICとして扱う">IC</label><button class="del" data-pd="${i}" aria-label="削除">✕</button></div>`).join('') +
+    `<p class="note">「IC」をオンにした支払い方法は支出に数えません（チャージの時点で交通費に計上するため）。</p>`;
+  $('s-geo').checked = !!S.geo;
+  icBalance().then(b => { $('s-ic').value = String(b); });
+  $('x-info').textContent = `保存先: ${store.kind}${store.persisted ? '（消えにくい設定済み）' : ''}`;
+  renderSync();
+}
+$('v-set').addEventListener('change', async e => {
+  const t = e.target, d = t.dataset;
+  if (t.id === 'b-total') S.budgets.total = parseYen(t.value);
+  else if (d.b) S.budgets[d.b] = parseYen(t.value);
+  else if (d.ci) S.categories[d.ci].color = t.value;
+  else if (d.cn) S.categories[d.cn].name = t.value.trim() || S.categories[d.cn].name;
+  else if (d.ch) S.categories[d.ch].hidden = !t.checked;
+  else if (d.pn) S.payments[d.pn].name = t.value.trim() || S.payments[d.pn].name;
+  else if (t.id === 's-geo') S.geo = t.checked;
+  else if (t.id === 's-ic') {
+    const v = parseInt(String(t.value).replace(/[^\d-]/g, ''), 10) || 0;
+    S.icStart = v - icNet(await store.listEntries(0, Number.MAX_SAFE_INTEGER));
+    await saveS(); toast(`IC残高を ${yen(v)} に合わせました`); return;
+  }
+  else if (d.pt) S.payments[d.pt].transit = t.checked;
+  else return;
+  await saveS();
+  if (d.ch) renderSettings();
+  if (t.id === 'b-total' || d.b) { t.value = numIn(t.id === 'b-total' ? S.budgets.total : S.budgets[d.b]); toast('予算を保存しました'); }
+});
+$('v-set').addEventListener('click', async e => {
+  const d = e.target.dataset;
+  if (d.pd !== undefined) {
+    if (S.payments.length <= 1) return;
+    const [rm] = S.payments.splice(+d.pd, 1); await saveS(); renderSettings();
+    toast(`${rm.name} を外しました`, false, async () => { S.payments.splice(+d.pd, 0, rm); await saveS(); renderSettings(); });
+  }
+});
+$('c-add').onclick = async () => {
+  const palette = ['#ffd84d', '#7ee081', '#ff9f9f', '#8fd3ff', '#e0a4ff'];
+  S.categories.push({ id: uid(), name: '新しいカテゴリ', color: palette[S.categories.length % palette.length] });
+  await saveS(); renderSettings();
+  const ins = document.querySelectorAll('[data-cn]'); ins[ins.length - 1].select();
+};
+$('pm-add').onclick = async () => {
+  S.payments.push({ id: uid(), name: '新しい支払い' }); await saveS(); renderSettings();
+  const ins = document.querySelectorAll('[data-pn]'); ins[ins.length - 1].select();
+};
+
+// バックアップ
+// ---- 同期(ログイン) ----
+function renderSync() {
+  const sy = store.sync, st = sy.state;
+  const msg = { off: 'まだ設定されていません（この端末だけに保存中）', login: 'ログインすると、ほかの端末と同期します', ok: '同期済み', sending: `送信中 ${store.pending}件`, error: `つながりません。あとで自動で送り直します（未送信 ${store.pending}件）` }[st];
+  $('sy-state').textContent = (sy.user ? sy.user.email + ' ・ ' : '') + msg;
+  $('sy-form').hidden = st !== 'login';
+  $('sy-out').hidden = !sy.user;
+  $('sy-now').hidden = !sy.user;
+}
+async function auth(kind) {
+  const email = $('sy-email').value.trim(), pw = $('sy-pw').value;
+  if (!email || pw.length < 6) return toast('メールと6文字以上のパスワードを入れてください', true);
+  try {
+    if (kind === 'up') {
+      const inNow = await store.sync.signUp(email, pw);
+      if (!inNow) { toast('確認メールのリンクを押してから、ログインしてください'); return; }
+    } else await store.sync.signIn(email, pw);
+    $('sy-pw').value = '';
+    S = { ...DEFAULTS, ...(await store.getSettings() || {}) };
+    renderSettings(); toast('ログインしました。同期します');
+  } catch (err) { toast('できませんでした: ' + (err.message || err), true); }
+}
+$('sy-in').onclick = () => auth('in');
+$('sy-up').onclick = () => auth('up');
+$('sy-out').onclick = async () => { await store.sync.signOut(); renderSync(); toast('ログアウトしました（この端末の記録は残ります）'); };
+$('sy-now').onclick = async () => { await store.refresh(); renderSync(); toast(store.sync.failed ? 'つながりませんでした' : '同期しました', store.sync.failed); };
+
+$('x-copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(JSON.stringify(await store.exportAll())); toast('コピーしました。メモ等に貼って保管'); }
+  catch { toast('コピーできませんでした', true); }
+};
+$('x-dl').onclick = async () => {
+  const blob = new Blob([JSON.stringify(await store.exportAll(), null, 1)], { type: 'application/json' });
+  const d = new Date(), name = `kakeibo-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`;
+  const file = new File([blob], name, { type: 'application/json' });
+  try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; } } catch (err) { if (err.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+$('x-in').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const n = await store.importAll(JSON.parse(await f.text()));
+    S = { ...DEFAULTS, ...(await store.getSettings() || {}) };
+    renderSettings(); toast(`${n}件を読み込みました`);
+  } catch (err) { toast('読み込めませんでした: ' + err.message, true); }
+  e.target.value = '';
+};
+
+// ---- 起動 ----
+// ?c=food や #food でそのカテゴリのテンキーから開く(ショートカット用)
+const q = new URLSearchParams(location.search).get('c') || location.hash.slice(1);
+await renderHome();
+route(q);
+// ウィジェットのリンク(…#food)で開いたとき、そのカテゴリのテンキーへ
+function route(h) {
+  if (h === 'review' || h === 'set') show(h);
+  else if (h && (h === 'charge' || S.categories.find(c => c.id === h))) startEntry(h);
+};
+addEventListener('hashchange', () => route(location.hash.slice(1)));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && $('v-home').classList.contains('on')) renderHome(); });
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
