@@ -1,8 +1,8 @@
 import { Store, uid } from './store.js';
-import { decode, parsePayPay, guessCat, shopKey } from './paypay.js';
+import { decode, parsePayPay, guessCat, shopKey, chargeSource } from './paypay.js';
 
 const $ = id => document.getElementById(id);
-const yen = n => '¥' + Math.round(n).toLocaleString('ja-JP');
+const yen = n => (n < 0 ? '−¥' : '¥') + Math.abs(Math.round(n)).toLocaleString('ja-JP');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const MAX_DIGITS = 7;
 
@@ -66,8 +66,10 @@ const monthRange = d => {
   return [a.getTime(), b.getTime()];
 };
 const CHARGE = { id: 'charge', name: 'ICチャージ', color: '#9ad8ff' };
-const catOf = id => id === 'charge' ? CHARGE : S.categories.find(c => c.id === id) || { id, name: '(削除済み)', color: '#888' };
-const payOf = id => S.payments.find(p => p.id === id) || { id, name: '(削除済み)' };
+const catOf = id => id === 'charge' ? CHARGE : id === 'point' ? POINT : S.categories.find(c => c.id === id) || { id, name: '(削除済み)', color: '#888' };
+const BANK = { id: 'bank', name: '銀行口座' };   // PayPay へのチャージ元(取り込み時)
+const POINT = { id: 'point', name: 'ポイント獲得', color: '#ffd84d' };
+const payOf = id => S.payments.find(p => p.id === id) || (id === 'bank' ? BANK : { id, name: '(削除済み)' });
 const visibleCats = () => S.categories.filter(c => !c.hidden);
 
 async function loadThisMonth() {
@@ -78,13 +80,24 @@ async function loadThisMonth() {
 //   'charge'  交通系ICへのチャージ。ここで支出に数える(pay はチャージ代の払い方、to はチャージ先)
 //   'expense' 支出。ただし交通系IC(「残高」ありの支払い方法)で払った分はチャージで計上済みなので、
 //             今月の支出合計には入れず、残高から引く。カテゴリ別の使用額とカテゴリ予算には入れる
-const kindOf = e => e.kind === 'charge' ? 'charge' : 'expense';
+//   'refund'  返金・受け取り(PayPay 取り込み)。そのカテゴリと今月の支出から差し引く
+//   'point'   ポイント獲得(PayPay 取り込み)。記録だけで合計は変えない
+//   チャージ先が「残高」なしの支払い方法(PayPay)なら、チャージはお金の移動として記録だけ(支払いの方で数える)
+const kindOf = e => ['charge', 'refund', 'point'].includes(e.kind) ? e.kind : 'expense';
 const chargeTo = e => e.to || 'ic';
 const isWallet = id => !!payOf(id).transit;          // 設定の「残高」スイッチ
 const wallets = () => S.payments.filter(p => p.transit);
 const usesWallet = e => kindOf(e) === 'expense' && isWallet(e.pay);
 // 残高 = 開始残高 + チャージ − その支払い方法での支払い
-const walletNet = (es, id) => es.reduce((s, e) => s + (kindOf(e) === 'charge' ? (chargeTo(e) === id ? e.amount : 0) : (e.pay === id ? -e.amount : 0)), 0);
+const walletNet = (es, id) => es.reduce((s, e) => s + (kindOf(e) === 'charge' ? (chargeTo(e) === id ? e.amount : 0) : (kindOf(e) === 'expense' && e.pay === id ? -e.amount : 0)), 0);
+// 今月の支出合計への寄与
+const counted = e => {
+  const k = kindOf(e);
+  if (k === 'point') return 0;
+  if (k === 'charge') return isWallet(chargeTo(e)) ? e.amount : 0;
+  if (k === 'refund') return -e.amount;
+  return isWallet(e.pay) ? 0 : e.amount;
+};
 const balances = async () => {
   const all = await store.listEntries(0, Number.MAX_SAFE_INTEGER);
   return Object.fromEntries(wallets().map(w => [w.id, (S.walletStart?.[w.id] || 0) + walletNet(all, w.id)]));
@@ -94,7 +107,15 @@ function totals(entries) {
   // byCat: カテゴリ別の使用額(IC払いも含む)。walletUse/walletByCat: IC払いの額。chargeBy: チャージ先ごと
   const byCat = {}, byPay = {}, chargeBy = {}, walletUse = {}, walletByCat = {}; let all = 0;
   for (const e of entries) {
-    if (kindOf(e) === 'charge') {
+    const k = kindOf(e);
+    if (k === 'point') continue;
+    if (k === 'refund') {
+      byCat[e.cat] = (byCat[e.cat] || 0) - e.amount;
+      byPay[e.pay] = (byPay[e.pay] || 0) - e.amount;
+      all -= e.amount; continue;
+    }
+    if (k === 'charge' && !isWallet(chargeTo(e))) { chargeBy[chargeTo(e)] = (chargeBy[chargeTo(e)] || 0) + e.amount; continue; }
+    if (k === 'charge') {
       chargeBy[chargeTo(e)] = (chargeBy[chargeTo(e)] || 0) + e.amount;
       byCat.charge = (byCat.charge || 0) + e.amount;
       byPay[e.pay] = (byPay[e.pay] || 0) + e.amount;
@@ -128,7 +149,7 @@ $('tabs').addEventListener('click', e => { const v = e.target.closest('button')?
 // ---- ヘッダ(今月の合計) ----
 function renderSum(t) {
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
-  const todaySum = monthEntriesNow.filter(e => e.ts >= today0.getTime() && !usesWallet(e)).reduce((s, e) => s + e.amount, 0);
+  const todaySum = monthEntriesNow.filter(e => e.ts >= today0.getTime() && true).reduce((s, e) => s + counted(e), 0);
   const b = S.budgets.total;
   const pct = b ? Math.min(100, t.all / b * 100) : 0;
   const col = level(t.all, b) === 'x' ? 'var(--bad)' : level(t.all, b) === 'w' ? 'var(--warn)' : 'var(--ok)';
@@ -353,12 +374,15 @@ async function renderReview() {
     groups.get(k).push(e);
   }
   $('r-list').innerHTML = [...groups].map(([k, es]) =>
-    `<div class="day-h"><span>${k}</span><span>${yen(es.reduce((s, e) => s + (usesWallet(e) ? 0 : e.amount), 0))}</span></div>` +
+    `<div class="day-h"><span>${k}</span><span>${yen(es.reduce((s, e) => s + counted(e), 0))}</span></div>` +
     es.map(e => {
       const k = kindOf(e), c = catOf(e.cat), d = new Date(e.ts);
-      const tag = k === 'charge' ? ` → ${payOf(chargeTo(e)).name}` : usesWallet(e) ? ' ・ 支出はチャージで計上済み' : '';
+      const tag = k === 'charge' ? ` → ${payOf(chargeTo(e)).name}${counted(e) ? '' : ' ・ 支出には数えない'}` : usesWallet(e) ? ' ・ 支出はチャージで計上済み' :
+        k === 'refund' ? ' ・ 返金・受け取り（差し引き）' : k === 'point' ? ' ・ 記録のみ' : '';
+      const nm = k === 'charge' && !isWallet(chargeTo(e)) ? `${payOf(chargeTo(e)).name}チャージ` : c.name;
+      const amt = k === 'refund' ? '−' + yen(e.amount) : k === 'point' ? '+' + yen(e.amount) : yen(e.amount);
       const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
-      return `<button class="ent" data-id="${esc(e.id)}" style="--c:${esc(c.color)}"><span class="dot"></span><span>${esc(c.name)}<small>${hm} ・ ${esc(payOf(e.pay).name)}${tag}${e.geo ? ' ・ 📍' : ''}${e.memo ? ' ・ ' + esc(e.memo) : ''}</small></span><b${usesWallet(e) ? ' class="off"' : ''}>${yen(e.amount)}</b></button>`;
+      return `<button class="ent" data-id="${esc(e.id)}" style="--c:${esc(c.color)}"><span class="dot"></span><span>${esc(nm)}<small>${hm} ・ ${esc(payOf(e.pay).name)}${tag}${e.geo ? ' ・ 📍' : ''}${e.memo ? ' ・ ' + esc(e.memo) : ''}</small></span><b class="${counted(e) ? '' : 'off'}${k === 'refund' ? ' plus' : ''}">${amt}</b></button>`;
     }).join('')
   ).join('') || '<div class="empty">この月の記録はありません</div>';
 }
@@ -374,15 +398,15 @@ $('r-list').addEventListener('click', e => {
 // ---- 修正シート ----
 function openEdit(en) {
   if (!en) return;
-  const ed = { ...en }, isCh = kindOf(en) === 'charge';
+  const ed = { ...en }, isCh = kindOf(en) === 'charge', noCat = isCh || kindOf(en) === 'point';
   const d = new Date(en.ts);
   const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const sh = $('sheet');
   const geoLink = en.geo ? `<p class="note"><a href="https://maps.apple.com/?ll=${en.geo.lat},${en.geo.lng}&q=${encodeURIComponent('支払い場所')}" target="_blank" rel="noopener">📍 地図で見る</a></p>` : '';
   sh.innerHTML = `<div class="in">
     <h4>金額</h4><input id="e-amt" inputmode="numeric" value="${en.amount}">
-    <div ${isCh ? 'hidden' : ''}><h4>カテゴリ</h4><div class="picks" id="e-cat">${S.categories.map(c => `<button data-id="${esc(c.id)}" class="${c.id === en.cat ? 'on' : ''}">${esc(c.name)}</button>`).join('')}</div></div>
-    <h4>${isCh ? 'チャージ代の払い方' : '支払い方法'}</h4><div class="picks" id="e-pay">${(isCh ? S.payments.filter(p => !p.transit) : S.payments).map(p => `<button data-id="${esc(p.id)}" class="${p.id === ed.pay ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>
+    <div ${noCat ? 'hidden' : ''}><h4>カテゴリ</h4><div class="picks" id="e-cat">${S.categories.map(c => `<button data-id="${esc(c.id)}" class="${c.id === en.cat ? 'on' : ''}">${esc(c.name)}</button>`).join('')}</div></div>
+    <h4>${isCh ? 'チャージ代の払い方' : '支払い方法'}</h4><div class="picks" id="e-pay">${(isCh ? [...S.payments.filter(p => !p.transit && p.id !== chargeTo(en)), ...(en.pay === 'bank' ? [BANK] : [])] : S.payments).map(p => `<button data-id="${esc(p.id)}" class="${p.id === ed.pay ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>
     <h4>日時</h4><input id="e-ts" type="datetime-local" value="${local}" style="font-size:17px">
     <h4>メモ</h4><input id="e-memo" value="${esc(en.memo || '')}" placeholder="なくてOK" style="font-size:17px">
     ${geoLink}
@@ -404,7 +428,7 @@ function openEdit(en) {
     const amt = parseInt(($('e-amt').value || '').replace(/[^\d]/g, ''), 10);
     if (!(amt > 0)) { $('e-amt').focus(); return; }
     const ts = $('e-ts').value ? new Date($('e-ts').value).getTime() : en.ts;
-    const upd = isCh ? { ...ed, kind: 'charge', cat: 'charge', to: chargeTo(ed) } : { ...ed, kind: 'expense' };
+    const upd = isCh ? { ...ed, kind: 'charge', cat: 'charge', to: chargeTo(ed) } : { ...ed, kind: kindOf(en) };
     if (!(await saving(store.updateEntry({ ...upd, amount: amt, ts, memo: $('e-memo').value.trim() })))) return;
     sh.hidden = true; renderReview(); toast('修正しました');
   };
@@ -550,30 +574,34 @@ $('i-file').onchange = async e => {
     const rows = [];
     for (const it of items) {
       if (done.has(it.key)) { skipDup++; continue; }
-      const mk = dayKey(it.ts) + '|' + it.amount, m = manual.get(mk) || 0;
+      const mk = dayKey(it.ts) + '|' + it.amount, m = it.kind === 'expense' ? manual.get(mk) || 0 : 0;
       if (m) manual.set(mk, m - 1);
-      rows.push({ ...it, cat: guessCat(it, S.shopCat || {}, ids), on: !m, why: m ? '同じ日・同じ金額を手で入力済みかも' : '' });
+      const cat = it.kind === 'charge' ? 'charge' : it.kind === 'point' ? 'point' : guessCat(it, S.shopCat || {}, ids);
+      rows.push({ ...it, cat, on: !m, why: m ? '同じ日・同じ金額を手で入力済みかも' : '' });
     }
     imp = { rows, skipDup, skipped };
     renderImport(); show('import');
   } catch (err) { toast('読み込めませんでした: ' + (err.message || err), true); }
 };
 function renderImport() {
-  const on = imp.rows.filter(r => r.on), sum = on.reduce((s, r) => s + r.amount, 0);
+  const on = imp.rows.filter(r => r.on);
+  const sum = on.reduce((s, r) => s + (r.kind === 'expense' ? r.amount : r.kind === 'refund' ? -r.amount : 0), 0);
   const sk = Object.entries(imp.skipped).map(([k, n]) => `${k} ${n}件`).join('・');
   $('i-info').innerHTML = (imp.rows.length ? `カテゴリはタップで変更。外す行はタップ。` : '新しい明細はありません。') +
     (imp.skipDup ? `<br>取り込み済み ${imp.skipDup}件は出していません` : '') + (sk ? `<br>飛ばした: ${esc(sk)}` : '');
   $('i-list').innerHTML = imp.rows.map((r, i) => {
-    const d = new Date(r.ts), c = catOf(r.cat);
+    const d = new Date(r.ts), c = catOf(r.cat), fixed = r.kind === 'charge' || r.kind === 'point';
+    const label = { charge: 'チャージ（支出に数えない）', refund: '差し引き', point: 'ポイント（記録のみ）' }[r.kind];
+    const amt = r.kind === 'refund' ? '−' + yen(r.amount) : r.kind === 'expense' ? yen(r.amount) : '+' + yen(r.amount);
     const when = `${d.getMonth() + 1}/${d.getDate()}（${'日月火水木金土'[d.getDay()]}） ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
     return `<div class="irow${r.on ? '' : ' off'}" data-i="${i}">
-      <span class="ck">${r.on ? '✓' : ''}</span><span class="nm">${esc(r.shop || r.type)}<small>${when}${r.type !== '支払い' ? ' ・ ' + esc(r.type) : ''}</small></span><b>${yen(r.amount)}</b>
+      <span class="ck">${r.on ? '✓' : ''}</span><span class="nm">${esc(r.shop || r.type)}<small>${when}${r.type !== '支払い' ? ' ・ ' + esc(r.type) : ''}</small></span><b class="${r.kind === 'expense' ? '' : 'k-' + r.kind}">${amt}</b>
       ${r.why ? `<span class="why">${esc(r.why)}</span>` : ''}
-      <button class="cc" data-cc="${i}" style="--c:${esc(c.color)}">${esc(c.name)}</button>
+      ${fixed ? `<span class="kl">${label}</span>` : `<button class="cc" data-cc="${i}" style="--c:${esc(c.color)}">${esc(c.name)}${label ? ' ・ ' + label : ''}</button>`}
       ${r.open ? `<div class="picks">${visibleCats().map(x => `<button data-pick="${esc(x.id)}" data-i="${i}" class="${x.id === r.cat ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>` : ''}
     </div>`;
   }).join('');
-  $('i-save').textContent = on.length ? `${on.length}件 ${yen(sum)} を保存` : '閉じる';
+  $('i-save').textContent = on.length ? `${on.length}件を保存（支出 ${sum < 0 ? '−' : ''}${yen(Math.abs(sum))}）` : '閉じる';
 }
 $('i-list').addEventListener('click', e => {
   const t = e.target, row = t.closest('.irow'); if (!row) return;
@@ -592,13 +620,18 @@ $('i-save').onclick = async () => {
   importing = true;
   try {
     const pid = paypayId();
-    const saved = await saving(store.addEntries(on.map(r => ({ ts: r.ts, amount: r.amount, kind: 'expense', pay: pid, cat: r.cat, memo: r.shop, src: r.key }))));
+    const src = m => { const id = chargeSource(m); return S.payments.some(p => p.id === id) ? id : 'bank'; };
+    const saved = await saving(store.addEntries(on.map(r => ({
+      ts: r.ts, amount: r.amount, kind: r.kind, cat: r.cat, memo: r.shop, src: r.key,
+      ...(r.kind === 'charge' ? { pay: src(r.method), to: pid } : { pay: pid }),
+    }))));
     if (!saved) return;
     // 手で直した店のカテゴリを覚えて、次回の推測に使う
     S.shopCat = { ...(S.shopCat || {}) };
     for (const r of on) if (r.changed && shopKey(r.shop)) S.shopCat[shopKey(r.shop)] = r.cat;
     await saveS();
     imp = null;
+    await renderHome();   // 上の「今月」の合計も更新
     monthRef = new Date(Math.max(...saved.map(x => x.ts))); monthRef.setDate(1);
     show('review');
     toast(`PayPay の明細 ${saved.length}件を取り込みました`, false, async () => {

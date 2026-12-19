@@ -13,8 +13,17 @@ const COLS = {
   method: ['取引方法', 'Method'],
   id: ['取引番号', 'Transaction ID'],
 };
-// 支出として取り込む取引内容。チャージ・受け取り・ポイント獲得・返金などは取り込まない
-const SPEND = /^(支払い|請求書払い|送った金額|Payment|Sent)$/i;
+// 取引内容 → 記録の種類。ここに無いもの(投資・取消・期限切れ・出金など)は飛ばす
+//   expense 支出 / charge PayPay へのチャージ(お金の移動) / refund 返金・受け取り(支出から差し引く) / point ポイント獲得(記録のみ)
+const KINDS = [
+  ['expense', /^(支払い|請求書払い|送った金額|Payment|Bill Payment|Sent)$/i],
+  ['charge', /^(チャージ|Top-?up|Add Money)$/i],
+  ['refund', /^(返金|受け取った金額|Refund|Received)$/i],
+  ['point', /ポイント.*獲得|Points?.*(Earned|Received)/i],
+];
+const kindOfType = t => (KINDS.find(([, re]) => re.test(t)) || [])[0];
+// チャージ元(取引方法) → アプリの支払い方法 id
+export const chargeSource = m => /クレジット|カード|card/i.test(m) ? 'card' : /現金|ATM|セブン銀行|ローソン銀行/i.test(m) ? 'cash' : 'bank';
 
 // バイト列 → 文字列。UTF-8(BOM付き)が基本。化けたら Shift_JIS で読み直す
 export function decode(buf) {
@@ -53,7 +62,7 @@ function toTs(s) {
 }
 
 // CSV 全体 → { items: 取り込み候補, skipped: {取引内容: 件数} }
-// items: { key, ts, amount, shop, type, method }   key は重複判定用(同じ明細なら同じ値)
+// items: { key, kind, ts, amount, shop, type, method }   key は重複判定用(同じ明細なら同じ値)
 export function parsePayPay(text) {
   const rows = parseCsv(text);
   if (!rows.length) throw new Error('CSV が空です');
@@ -64,14 +73,15 @@ export function parsePayPay(text) {
   const get = (r, k) => idx[k] >= 0 ? (r[idx[k]] ?? '').trim() : '';
   const items = [], skipped = {}, seen = new Map();
   for (const r of rows.slice(1)) {
-    const type = get(r, 'type'), amount = yenNum(get(r, 'out')), ts = toTs(get(r, 'date'));
-    if (!SPEND.test(type) || !amount || !Number.isFinite(ts)) { const k = type || '(不明)'; skipped[k] = (skipped[k] || 0) + 1; continue; }
+    const type = get(r, 'type'), kind = kindOfType(type), ts = toTs(get(r, 'date'));
+    const amount = kind === 'expense' ? yenNum(get(r, 'out')) : kind ? (yenNum(get(r, 'in')) || yenNum(get(r, 'out'))) : 0;
+    if (!kind || !amount || !Number.isFinite(ts)) { const k = type || '(不明)'; skipped[k] = (skipped[k] || 0) + 1; continue; }
     const shop = blank(get(r, 'shop')), method = blank(get(r, 'method')), id = blank(get(r, 'id'));
     // 取引番号は支払いとポイント付与で同じことがあるので、内容・方法・金額も合わせて鍵にする
     let key = 'paypay:' + (id ? [id, type, method, amount] : [get(r, 'date'), type, shop, method, amount]).join('|');
     const n = (seen.get(key) || 0) + 1; seen.set(key, n);
     if (n > 1) key += '#' + n;   // 同じ CSV 内のまったく同じ行(分割払いなど)は別物として扱う
-    items.push({ key, ts, amount, shop, type, method });
+    items.push({ key, kind, ts, amount, shop, type, method });
   }
   return { items: items.sort((a, b) => b.ts - a.ts), skipped };
 }
@@ -93,7 +103,7 @@ export function guessCat(item, learned = {}, catIds = []) {
   const ok = id => !catIds.length || catIds.includes(id);
   const k = shopKey(item.shop);
   if (k && learned[k] && ok(learned[k])) return learned[k];
-  if (/送った金額|sent/i.test(item.type)) return ok('social') ? 'social' : 'other';   // 友だちへの送金は割り勘が多い
+  if (/送った金額|受け取った金額|sent|received/i.test(item.type)) return ok('social') ? 'social' : 'other';   // 友だちへの送金は割り勘が多い
   for (const [id, re] of RULES) if (re.test(k) && ok(id)) return id;
   return ok('misc') ? 'misc' : (catIds[0] || 'other');
 }

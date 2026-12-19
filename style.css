@@ -173,3 +173,5 @@ body.focus .view{padding-bottom:calc(var(--safe-b) + 12px)}
 .irow .picks{grid-column:1/4;margin-top:4px}
 .irow .picks button{height:40px}
 .irow .why{grid-column:2/4;font-size:12px;color:var(--warn);font-weight:700}
+.irow .kl{grid-column:2/4;font-size:13px;color:var(--mute);font-weight:700}
+.irow b.k-refund,.ent b.plus{color:var(--ok)}.irow b.k-charge,.irow b.k-point{color:var(--mute)}
