@@ -1,4 +1,5 @@
 import { Store, uid } from './store.js';
+import { CHANGELOG } from './changelog.js';
 import { decode, parsePayPay, guessCat, shopKey, chargeSource } from './paypay.js';
 
 const $ = id => document.getElementById(id);
@@ -574,6 +575,22 @@ $('x-in').onchange = async e => {
   } catch (err) { toast('読み込めませんでした: ' + err.message, true); }
   e.target.value = '';
 };
+
+// ---- バージョンと更新履歴 ----
+const fmtDate = d => { const m = d.match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{1,2}:\d{2}))?/); return m ? `${m[1]}年${+m[2]}月${+m[3]}日${m[4] ? ' ' + m[4] : ''}` : d; };
+const relBlock = r => `<div class="rel"><h4>${esc(r.v)} <small>${esc(fmtDate(r.date))}</small></h4><ul>${r.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`;
+$('ver').innerHTML = `<span>バージョン</span><b>${esc(CHANGELOG[0].v)}</b><small>${esc(fmtDate(CHANGELOG[0].date).replace(/^\d+年/, ''))} 更新 ›</small>`;
+function openRelease(all) {
+  const sh = $('sheet');
+  sh.innerHTML = `<div class="in">${all ? '<h4>これまでの更新</h4>' + CHANGELOG.map(relBlock).join('') :
+    relBlock(CHANGELOG[0]) + '<button class="sub" id="rel-all">これまでの更新 ›</button>'}
+    <button class="sub" id="rel-close">閉じる</button></div>`;
+  sh.hidden = false;
+  sh.onclick = e => { if (e.target === sh) sh.hidden = true; };
+  $('rel-close').onclick = () => { sh.hidden = true; };
+  if (!all) $('rel-all').onclick = () => openRelease(true);
+}
+$('ver').onclick = () => openRelease(false);
 
 // ---- PayPay 明細(CSV)の取り込み ----
 // 流れ: ファイルを選ぶ → 一覧(推測カテゴリ付き)をざっと見る → 1タップで保存。
