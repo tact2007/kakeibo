@@ -690,6 +690,4 @@ function route(h) {
 addEventListener('hashchange', () => route(location.hash.slice(1)));
 document.addEventListener('visibilitychange', () => { if (!document.hidden && $('v-home').classList.contains('on')) renderHome(); });
 
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-}
+window.__kbReady = true;   // 起動できた(index.html の失敗表示を止める)。Service Worker の登録は index.html で行う
