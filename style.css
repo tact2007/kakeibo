@@ -158,3 +158,18 @@ body.focus .view{padding-bottom:calc(var(--safe-b) + 12px)}
 .row input.wide{width:auto;flex:1;text-align:left;font-size:16px}
 .cats.two{grid-template-columns:1fr;margin-top:12px}
 .cats.two .cat b{font-size:clamp(26px,8vw,34px)}
+
+/* PayPay 取り込み */
+.ilist{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-top:8px}
+.irow{background:var(--card);border-radius:14px;margin-bottom:6px;padding:10px 12px;display:grid;grid-template-columns:28px 1fr auto;gap:4px 10px;align-items:center}
+.irow.off{opacity:.4}
+.irow .ck{width:26px;height:26px;border-radius:8px;border:2px solid var(--mute);display:grid;place-items:center;font-weight:900;font-size:16px}
+.irow:not(.off) .ck{background:var(--acc);border-color:var(--acc);color:#111}
+.irow .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.irow .nm small{display:block;font-weight:500;color:var(--mute);font-size:13px}
+.irow b{font-size:18px;text-align:right}
+.irow .cc{grid-column:2/4;justify-self:start;height:36px;padding:0 12px;border-radius:99px;background:var(--c);color:#0d0f13;font-weight:800;font-size:15px}
+.irow .cc::after{content:" ▾";opacity:.6}
+.irow .picks{grid-column:1/4;margin-top:4px}
+.irow .picks button{height:40px}
+.irow .why{grid-column:2/4;font-size:12px;color:var(--warn);font-weight:700}

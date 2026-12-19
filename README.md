@@ -34,6 +34,9 @@ create policy own_settings on settings for all using (auth.uid() = user_id) with
   - kind: `charge` 交通系ICへのチャージ（ここで支出に数える。`pay` はチャージ代の払い方、`to` はチャージ先）/ `expense` 支出（交通系ICなど「残高」ありで払った分は今月の支出合計に入れず残高から引く。カテゴリ別・カテゴリ予算には入れる）
   - 残高 = 開始残高 + チャージ − ICでの支払い。設定で今の残高を入れると開始残高を逆算
   - チャージは「その他」→「チャージ」から。入口 URL `#other` / `#charge`
+- PayPay 明細: 設定 →「CSV を取り込む」で PayPay アプリの取引履歴 CSV(`paypay.js` が読む)を一覧表示し、まとめて保存。支払い・請求書払い・送った金額だけを `kind: expense`, `pay: paypay`, `memo: 店名` で記録。チャージ・受け取り・ポイント・返金は飛ばす。
+  - `src: "paypay:<取引番号>|<取引内容>|<取引方法>|<金額>"` で重複を防ぐ(消した記録も含め、同じ src は二度出さない)。手入力の PayPay 払いと同じ日・同じ金額の行はチェックを外して出す。
+  - カテゴリは店名から推測。取り込み時に直した店は設定 `shopCat` に覚えて次から使う。
 - updatedAt と論理削除(deleted)は同期用。同じ id は updatedAt が新しい方を残す。
 
 ## 更新時

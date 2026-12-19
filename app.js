@@ -1,4 +1,5 @@
 import { Store, uid } from './store.js';
+import { decode, parsePayPay, guessCat, shopKey } from './paypay.js';
 
 const $ = id => document.getElementById(id);
 const yen = n => '¥' + Math.round(n).toLocaleString('ja-JP');
@@ -26,6 +27,7 @@ const DEFAULTS = {
   geo: true,
   walletStart: {},      // 支払い方法ごとの、記録を始めた時点の残高(設定の「今の残高」から逆算)
   lastPay: {},          // カテゴリごとの前回の支払い方法
+  shopCat: {},          // PayPay 取り込みで手で直した 店名→カテゴリ(次から自動で使う)
 };
 
 const store = await new Store().init();
@@ -113,7 +115,7 @@ const level = (spent, budget) => !budget ? '' : spent > budget ? 'x' : spent >= 
 // ---- 画面切替 ----
 function show(v) {
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('on', el.id === 'v-' + v));
-  document.body.classList.toggle('focus', v === 'amount' || v === 'pay' || v === 'other');
+  document.body.classList.toggle('focus', v === 'amount' || v === 'pay' || v === 'other' || v === 'import');
   if (document.body.classList.contains('focus')) $('toast').className = '';   // 入力中はお知らせを閉じる
   document.querySelectorAll('#tabs button').forEach(b =>
     b.classList.toggle('on', b.dataset.v === v || (b.dataset.v === 'home' && (v === 'amount' || v === 'pay' || v === 'other'))));
@@ -517,6 +519,93 @@ $('x-in').onchange = async e => {
     renderSettings(); toast(`${n}件を読み込みました`);
   } catch (err) { toast('読み込めませんでした: ' + err.message, true); }
   e.target.value = '';
+};
+
+// ---- PayPay 明細(CSV)の取り込み ----
+// 流れ: ファイルを選ぶ → 一覧(推測カテゴリ付き)をざっと見る → 1タップで保存。
+// 重複: 取り込んだ記録は src に明細の鍵を持つ。同じ鍵があれば(消した記録も含め)出さない。
+//       手で入れた PayPay 払いと同じ日・同じ金額のものは「入力済みかも」としてチェックを外しておく。
+let imp = null;   // { rows: [{...item, cat, on, why, open}], skipDup, skipped }
+const dayKey = ts => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+function paypayId() {
+  let p = S.payments.find(p => p.id === 'paypay') || S.payments.find(p => /paypay/i.test(p.name));
+  if (!p) { p = { id: 'paypay', name: 'PayPay' }; S.payments.push(p); }
+  return p.id;
+}
+$('i-file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const { items, skipped } = parsePayPay(decode(await f.arrayBuffer()));
+    const all = await store.allEntries();
+    const done = new Set(all.filter(x => x.src).map(x => x.src));
+    const pid = paypayId();
+    // 手入力の PayPay 払い(日付+金額)。1件の手入力は1件の明細とだけ対応させる
+    const manual = new Map();
+    for (const x of all) if (!x.deleted && !x.src && x.pay === pid && kindOf(x) === 'expense') {
+      const k = dayKey(x.ts) + '|' + x.amount; manual.set(k, (manual.get(k) || 0) + 1);
+    }
+    const ids = visibleCats().map(c => c.id);
+    let skipDup = 0;
+    const rows = [];
+    for (const it of items) {
+      if (done.has(it.key)) { skipDup++; continue; }
+      const mk = dayKey(it.ts) + '|' + it.amount, m = manual.get(mk) || 0;
+      if (m) manual.set(mk, m - 1);
+      rows.push({ ...it, cat: guessCat(it, S.shopCat || {}, ids), on: !m, why: m ? '同じ日・同じ金額を手で入力済みかも' : '' });
+    }
+    imp = { rows, skipDup, skipped };
+    renderImport(); show('import');
+  } catch (err) { toast('読み込めませんでした: ' + (err.message || err), true); }
+};
+function renderImport() {
+  const on = imp.rows.filter(r => r.on), sum = on.reduce((s, r) => s + r.amount, 0);
+  const sk = Object.entries(imp.skipped).map(([k, n]) => `${k} ${n}件`).join('・');
+  $('i-info').innerHTML = (imp.rows.length ? `カテゴリはタップで変更。外す行はタップ。` : '新しい明細はありません。') +
+    (imp.skipDup ? `<br>取り込み済み ${imp.skipDup}件は出していません` : '') + (sk ? `<br>飛ばした: ${esc(sk)}` : '');
+  $('i-list').innerHTML = imp.rows.map((r, i) => {
+    const d = new Date(r.ts), c = catOf(r.cat);
+    const when = `${d.getMonth() + 1}/${d.getDate()}（${'日月火水木金土'[d.getDay()]}） ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+    return `<div class="irow${r.on ? '' : ' off'}" data-i="${i}">
+      <span class="ck">${r.on ? '✓' : ''}</span><span class="nm">${esc(r.shop || r.type)}<small>${when}${r.type !== '支払い' ? ' ・ ' + esc(r.type) : ''}</small></span><b>${yen(r.amount)}</b>
+      ${r.why ? `<span class="why">${esc(r.why)}</span>` : ''}
+      <button class="cc" data-cc="${i}" style="--c:${esc(c.color)}">${esc(c.name)}</button>
+      ${r.open ? `<div class="picks">${visibleCats().map(x => `<button data-pick="${esc(x.id)}" data-i="${i}" class="${x.id === r.cat ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>` : ''}
+    </div>`;
+  }).join('');
+  $('i-save').textContent = on.length ? `${on.length}件 ${yen(sum)} を保存` : '閉じる';
+}
+$('i-list').addEventListener('click', e => {
+  const t = e.target, row = t.closest('.irow'); if (!row) return;
+  const r = imp.rows[+row.dataset.i];
+  if (t.dataset.pick) { if (r.cat !== t.dataset.pick) { r.cat = t.dataset.pick; r.changed = true; } r.open = false; r.on = true; }
+  else if (t.closest('.cc')) { imp.rows.forEach(x => { if (x !== r) x.open = false; }); r.open = !r.open; }
+  else r.on = !r.on;
+  renderImport();
+});
+$('i-back').onclick = () => { imp = null; show('set'); };
+let importing = false;   // 連打で二重に保存しない
+$('i-save').onclick = async () => {
+  if (importing || !imp) return;
+  const on = imp.rows.filter(r => r.on);
+  if (!on.length) { imp = null; show('set'); return; }
+  importing = true;
+  try {
+    const pid = paypayId();
+    const saved = await saving(store.addEntries(on.map(r => ({ ts: r.ts, amount: r.amount, kind: 'expense', pay: pid, cat: r.cat, memo: r.shop, src: r.key }))));
+    if (!saved) return;
+    // 手で直した店のカテゴリを覚えて、次回の推測に使う
+    S.shopCat = { ...(S.shopCat || {}) };
+    for (const r of on) if (r.changed && shopKey(r.shop)) S.shopCat[shopKey(r.shop)] = r.cat;
+    await saveS();
+    imp = null;
+    monthRef = new Date(Math.max(...saved.map(x => x.ts))); monthRef.setDate(1);
+    show('review');
+    toast(`PayPay の明細 ${saved.length}件を取り込みました`, false, async () => {
+      for (const x of saved) await saving(store.deleteEntry({ ...x, src: null }));   // 取り消した分は次にまた取り込めるように
+      renderReview();
+    });
+  } finally { importing = false; }
 };
 
 // ---- 起動 ----

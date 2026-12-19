@@ -198,6 +198,14 @@ export class Store {
     const now = Date.now();
     return this._put({ id: uid(), createdAt: now, updatedAt: now, deleted: false, ...e });
   }
+  // まとめて記録(CSV 取り込み)。同期の送信も1回にまとめる
+  async addEntries(list) {
+    const now = Date.now(), out = [];
+    for (const e of list) { const x = { id: uid(), createdAt: now, updatedAt: now, deleted: false, ...e }; await this.b.putEntry(x); out.push(x); }
+    this.sync.mark(out.map(x => x.id));
+    return out;
+  }
+  allEntries() { return this.b.allEntries(); }
   updateEntry(e) { return this._put({ ...e, updatedAt: Date.now() }); }
   deleteEntry(e) { return this._put({ ...e, deleted: true, updatedAt: Date.now() }); }
   restoreEntry(e) { return this._put({ ...e, deleted: false, updatedAt: Date.now() }); }
