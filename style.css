@@ -194,3 +194,16 @@ body.focus .view{padding-bottom:calc(var(--safe-b) + 12px)}
 #sum .tot{display:flex;flex-direction:column}#sum .tot>div{display:flex;align-items:baseline;gap:10px}
 #sum .tot.r{margin-left:auto;align-items:flex-end}#sum .tot.r>div{gap:6px}
 #sum .wal{font-size:12px;color:var(--mute);margin-top:-2px}
+
+/* カテゴリの ⋮ メニュー */
+.row .more{width:32px;height:44px;flex:none;font-size:22px;font-weight:900;color:var(--mute);margin-right:-6px}
+.sub.danger{background:var(--bad);color:#fff}
+/* マスの並び替え */
+.cat{-webkit-touch-callout:none}
+.arr-done{position:absolute;top:2px;right:14px;z-index:5;height:40px;padding:0 18px;border-radius:99px;background:var(--acc);color:#111;font-weight:800;font-size:16px}
+body.arrange #cats{touch-action:none;padding-top:44px}
+body.arrange #cats>.cat,body.arrange #cats>.split{animation:jiggle .28s ease-in-out infinite alternate}
+body.arrange #cats>:nth-child(2n){animation-delay:-.14s}
+body.arrange .drag{animation:none!important;transform:scale(1.06);opacity:.85;z-index:3}
+@keyframes jiggle{from{transform:rotate(-1.2deg)}to{transform:rotate(1.2deg)}}
+@media (prefers-reduced-motion:reduce){body.arrange #cats>.cat,body.arrange #cats>.split{animation:none;outline:2px dashed var(--mute);outline-offset:2px}}

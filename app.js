@@ -75,7 +75,7 @@ const catOf = id => id === 'charge' ? CHARGE : id === 'point' ? POINT : S.catego
 const BANK = { id: 'bank', name: '銀行口座' };   // PayPay へのチャージ元(取り込み時)
 const POINT = { id: 'point', name: 'ポイント獲得', color: '#ffd84d' };
 const payOf = id => S.payments.find(p => p.id === id) || (id === 'bank' ? BANK : { id, name: '(削除済み)' });
-const visibleCats = () => S.categories.filter(c => !c.hidden);
+const visibleCats = () => S.categories.filter(c => !c.hidden && !c.deleted);   // deleted: 設定で削除(過去の記録の名前を残すため消さずに印だけ)
 
 async function loadThisMonth() {
   const [a, b] = monthRange(new Date());
@@ -152,6 +152,7 @@ function show(v) {
   if (document.body.classList.contains('focus')) $('toast').className = '';   // 入力中はお知らせを閉じる
   document.querySelectorAll('#tabs button').forEach(b =>
     b.classList.toggle('on', b.dataset.v === v || (b.dataset.v === 'home' && (v === 'amount' || v === 'pay'))));
+  if (arranging && v !== 'home') setArrange(false);
   if (v === 'home') renderHome();
   if (v === 'review') renderReview();
   if (v === 'set') renderSettings();
@@ -212,9 +213,56 @@ async function renderHome() {
   $('icbal').innerHTML = wallets().map(w => `${esc(w.name)} <b class="${bal[w.id] < 0 ? 'neg' : ''}">${yen(bal[w.id])}</b>`).join(' ・ ');
 }
 $('v-home').addEventListener('click', e => {
-  const b = e.target.closest('.cat'); if (!b) return;
+  const b = e.target.closest('.cat'); if (!b || arranging || Date.now() < noClickUntil) return;
   startEntry(b.dataset.id);
 });
+
+// ---- マスの並び替え(iOS のホーム画面のように、2秒長押しで揺れて、ドラッグで動かす) ----
+let arranging = false, noClickUntil = 0, pressT = null, pressAt = null, drag = null;
+const unitOf = el => el?.closest('#cats > .split, #cats > .cat');   // 動かす単位(チャージ+その他は1つ)
+const unitId = u => u.classList.contains('split') ? 'other' : u.dataset.id;
+function setArrange(on) {
+  arranging = on;
+  document.body.classList.toggle('arrange', on);
+  $('arr-done').hidden = !on;
+  if (!on) saveOrder();
+}
+async function saveOrder() {
+  const ids = [...$('cats').children].map(unitId).filter(id => id && id !== 'charge');
+  const pos = id => { const i = ids.indexOf(id); return i < 0 ? Infinity : i; };
+  const before = S.categories.map(c => c.id).join();
+  // 画面に出ているものは画面の順、出ていないもの(非表示・削除)は元の並びのまま後ろへ
+  S.categories = S.categories.map((c, i) => [c, i]).sort((a, b) => (pos(a[0].id) - pos(b[0].id)) || (a[1] - b[1])).map(x => x[0]);
+  if (S.categories.map(c => c.id).join() !== before) await saveS();
+}
+$('arr-done').onclick = () => setArrange(false);
+$('cats').addEventListener('pointerdown', e => {
+  const u = unitOf(e.target); if (!u) return;
+  if (arranging) {   // 揺れている間は掴んで動かす
+    if (unitId(u) === 'charge') return;
+    e.preventDefault();
+    drag = { u, id: e.pointerId };
+    u.classList.add('drag'); u.setPointerCapture(e.pointerId);
+    return;
+  }
+  pressAt = { x: e.clientX, y: e.clientY };
+  clearTimeout(pressT);
+  pressT = setTimeout(() => { pressT = null; noClickUntil = Date.now() + 800; setArrange(true); }, 2000);
+});
+$('cats').addEventListener('pointermove', e => {
+  if (pressT && pressAt && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) > 12) { clearTimeout(pressT); pressT = null; }
+  if (!drag || e.pointerId !== drag.id) return;
+  const t = unitOf(document.elementFromPoint(e.clientX, e.clientY));
+  if (!t || t === drag.u || unitId(t) === 'charge') return;
+  const kids = [...$('cats').children];
+  if (kids.indexOf(drag.u) < kids.indexOf(t)) t.after(drag.u); else t.before(drag.u);
+});
+const endPress = e => {
+  clearTimeout(pressT); pressT = null;
+  if (drag && e.pointerId === drag.id) { drag.u.classList.remove('drag'); drag = null; noClickUntil = Date.now() + 300; }
+};
+['pointerup', 'pointercancel'].forEach(t => $('cats').addEventListener(t, endPress));
+$('cats').addEventListener('contextmenu', e => e.preventDefault());
 
 function startEntry(catId) {
   const c = catOf(catId), isCharge = c.id === 'charge';
@@ -373,7 +421,7 @@ async function renderReview() {
   $('r-total').innerHTML = `<div class="big">${yen(t.all)}</div><div class="note">${sub}</div>` +
     (tb ? `<div class="rows"><div class="r" style="--c:var(--ok);border:0;padding-bottom:0">${meter(t.all, tb, level(t.all, tb))}</div></div>` : '');
 
-  const cats = [...S.categories, ...(t.byCat.charge ? [CHARGE] : [])].filter(c => !c.hidden || t.byCat[c.id]);
+  const cats = [...S.categories, ...(t.byCat.charge ? [CHARGE] : [])].filter(c => (!c.hidden && !c.deleted) || t.byCat[c.id]);
   Object.keys(t.byCat).forEach(id => { if (!cats.find(c => c.id === id)) cats.push(catOf(id)); });
   cats.sort((x, y) => (t.byCat[y.id] || 0) - (t.byCat[x.id] || 0));
   const catSum = Object.values(t.byCat).reduce((a, v) => a + v, 0);
@@ -434,7 +482,7 @@ function openEdit(en) {
   const geoLink = en.geo ? `<p class="note"><a href="https://maps.apple.com/?ll=${en.geo.lat},${en.geo.lng}&q=${encodeURIComponent('支払い場所')}" target="_blank" rel="noopener">📍 地図で見る</a></p>` : '';
   sh.innerHTML = `<div class="in">
     <h4>金額</h4><input id="e-amt" inputmode="numeric" value="${en.amount}">
-    <div ${noCat ? 'hidden' : ''}><h4>カテゴリ</h4><div class="picks" id="e-cat">${S.categories.map(c => `<button data-id="${esc(c.id)}" class="${c.id === en.cat ? 'on' : ''}">${esc(c.name)}</button>`).join('')}</div></div>
+    <div ${noCat ? 'hidden' : ''}><h4>カテゴリ</h4><div class="picks" id="e-cat">${S.categories.filter(c => !c.deleted || c.id === en.cat).map(c => `<button data-id="${esc(c.id)}" class="${c.id === en.cat ? 'on' : ''}">${esc(c.name)}</button>`).join('')}</div></div>
     <h4>${isCh ? 'チャージ代の払い方' : '支払い方法'}</h4><div class="picks" id="e-pay">${(isCh ? [...S.payments.filter(p => !p.transit && p.id !== chargeTo(en)), ...(en.pay === 'bank' ? [BANK] : [])] : S.payments).map(p => `<button data-id="${esc(p.id)}" class="${p.id === ed.pay ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>
     <h4>日時</h4><input id="e-ts" type="datetime-local" value="${local}" style="font-size:17px">
     <h4>メモ</h4><input id="e-memo" value="${esc(en.memo || '')}" placeholder="なくてOK" style="font-size:17px">
@@ -471,8 +519,8 @@ function renderSettings() {
   $('b-total').value = numIn(S.budgets.total);
   $('b-cats').innerHTML = visibleCats().map(c =>
     `<label class="row"><span>${esc(c.name)}</span><input data-b="${esc(c.id)}" inputmode="numeric" placeholder="なし" value="${numIn(S.budgets[c.id])}"></label>`).join('');
-  $('c-edit').innerHTML = S.categories.map((c, i) =>
-    `<div class="row"><input type="color" data-ci="${i}" value="${esc(c.color)}" aria-label="色"><input class="nm" data-cn="${i}" value="${esc(c.name)}" aria-label="名前">` +
+  $('c-edit').innerHTML = S.categories.map((c, i) => c.deleted ? '' :
+    `<div class="row"><button class="more" data-cm="${i}" aria-label="${esc(c.name)}のメニュー">⋮</button><input type="color" data-ci="${i}" value="${esc(c.color)}" aria-label="色"><input class="nm" data-cn="${i}" value="${esc(c.name)}" aria-label="名前">` +
     `<input type="checkbox" class="sw" data-ch="${i}" ${c.hidden ? '' : 'checked'} aria-label="表示"></div>`).join('') +
     `<p class="note">右のスイッチで入力画面に出すかを切り替え。消しても過去の記録は残ります。</p>`;
   $('pm-edit').innerHTML = S.payments.map((p, i) =>
@@ -512,6 +560,24 @@ $('v-set').addEventListener('click', async e => {
     const [rm] = S.payments.splice(+d.pd, 1); await saveS(); renderSettings();
     toast(`${rm.name} を外しました`, false, async () => { S.payments.splice(+d.pd, 0, rm); await saveS(); renderSettings(); });
   }
+});
+// カテゴリの ⋮ メニュー(削除)
+$('c-edit').addEventListener('click', e => {
+  const b = e.target.closest('[data-cm]'); if (!b) return;
+  const i = +b.dataset.cm, c = S.categories[i], sh = $('sheet');
+  sh.innerHTML = `<div class="in"><h4>${esc(c.name)}</h4>
+    <p class="note" style="margin:0 0 6px">名前と色はこの行でそのまま変えられます。並び替えは入力画面のマスを2秒長押し。</p>
+    <button class="sub danger" id="cm-del">このカテゴリを削除</button>
+    <button class="sub" id="cm-close">キャンセル</button></div>`;
+  sh.hidden = false;
+  sh.onclick = ev => { if (ev.target === sh) sh.hidden = true; };
+  $('cm-close').onclick = () => { sh.hidden = true; };
+  $('cm-del').onclick = async () => {
+    if (visibleCats().length <= 1 && !c.hidden) { toast('カテゴリは1つ以上残してください', true); return; }
+    c.deleted = true; delete S.budgets[c.id]; sh.hidden = true;
+    await saveS(); renderSettings();
+    toast(`${c.name} を削除しました(過去の記録は残ります)`, false, async () => { c.deleted = false; await saveS(); renderSettings(); });
+  };
 });
 $('c-add').onclick = async () => {
   const palette = ['#ffd84d', '#7ee081', '#ff9f9f', '#8fd3ff', '#e0a4ff'];
@@ -706,7 +772,7 @@ route(q);
 // ウィジェットのリンク(…#food)で開いたとき、そのカテゴリのテンキーへ
 function route(h) {
   if (h === 'review' || h === 'set') show(h);
-  else if (h && (h === 'charge' || S.categories.find(c => c.id === h))) startEntry(h);
+  else if (h && (h === 'charge' || S.categories.find(c => c.id === h && !c.deleted))) startEntry(h);
 };
 addEventListener('hashchange', () => route(location.hash.slice(1)));
 document.addEventListener('visibilitychange', () => { if (!document.hidden && $('v-home').classList.contains('on')) renderHome(); });
