@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>ポチ家計簿</title>
-<meta name="claude:search" content="スマホ片手でタップだけで支出を記録する家計簿アプリ。カテゴリの大きなボタンを押し、電話のようなテンキーで金額を入れ、支払い方法を選ぶと保存される。記録は端末に保存され、ログインすると端末間で同期する。月の予算とカテゴリ別の集計、予算オーバー警告、交通系ICの残高表示がある。">
+<meta name="claude:search" content="スマホ片手でタップだけで支出を記録する家計簿アプリ。カテゴリの大きなボタンを押し、電話のようなテンキーで金額を入れ、支払い方法を選ぶと保存される。記録は端末に保存され、ログインすると端末間で同期する。月の予算とカテゴリ別の集計、予算オーバー警告、PASMO・PayPay の残高表示と PayPay 明細 CSV の取り込みがある。">
 <meta name="theme-color" content="#0f1115">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -47,6 +47,7 @@
       <span></span>
     </div>
     <label class="memo" id="memo-box" hidden><span>何に使った？</span><input id="memo" placeholder="例: 傘、郵便、散髪" enterkeyhint="done" autocomplete="off"></label>
+    <div class="picks tobox" id="to-box" hidden></div>
     <p class="ask" id="ask">何で払った？</p>
     <div id="pays" class="pays"></div>
   </section>
@@ -74,7 +75,7 @@
     <div id="r-total" class="card"></div>
     <h3>カテゴリ別</h3>
     <div id="r-cats" class="card rows"></div>
-    <h3>交通系IC <small>残高 = チャージ − 支払い</small></h3>
+    <h3>残高 <small>チャージ − 支払い</small></h3>
     <div id="r-ic" class="card rows"></div>
     <h3>支払い方法 <small>支出のみ</small></h3>
     <div id="r-pays" class="card rows"></div>
@@ -98,7 +99,7 @@
     <div class="card">
       <label class="row"><span>位置情報も記録</span><input type="checkbox" id="s-geo" class="sw"></label>
       <p class="note">取れないときは何もせず保存します。</p>
-      <p class="note">チャージは入力画面の「チャージ」から。チャージした時に支出に数え、PASMO で払った時は残高から引くだけです。カードの残高とずれたら、上に今の残高を入れると合わせます。</p>
+      <p class="note">チャージは入力画面の「チャージ」から。チャージした時に支出に数え、PASMO・PayPay の残高で払った時は残高から引くだけです。アプリの残高とずれたら、上に今の残高を入れると合わせます。</p>
       <div id="s-bal"></div>
     </div>
     <h3>同期</h3>
@@ -116,7 +117,7 @@
     <h3>PayPay の明細</h3>
     <div class="card">
       <label class="sub file">CSV を取り込む<input type="file" id="i-file" accept=".csv,text/csv,text/comma-separated-values"></label>
-      <p class="note">PayPay アプリ → 取引履歴 → 取引履歴のダウンロード で受け取った CSV を選びます。支払いは支出に、返金・受け取りは支出から差し引き、チャージ(お金の移動)とポイント獲得は記録だけにします。同じ明細は二度入りません。</p>
+      <p class="note">PayPay アプリ → 取引履歴 → 取引履歴のダウンロード で受け取った CSV を選びます。チャージは支出に数え、PayPay 残高での支払いは残高から引くだけにします(PayPay カード払いは支出)。返金・受け取り・ポイントは残高に足します。同じ明細は二度入りません。</p>
     </div>
     <h3>バックアップ</h3>
     <div class="card">
