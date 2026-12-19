@@ -31,15 +31,17 @@ create policy own_settings on settings for all using (auth.uid() = user_id) with
 - 端末内の IndexedDB に保存し、ログイン中は Supabase と同期（`store.js`）。設定 → バックアップでコピー/書き出し/読み込み。
 - iOS ではホーム画面のアプリと Safari の端末内データは別々ですが、同じアカウントでログインすれば同期されます。
 - エントリ: `{id, ts, amount, cat, pay, kind, to?, geo?, memo?, src?, createdAt, updatedAt, deleted}`
-  - kind: `charge` 交通系ICへのチャージ（ここで支出に数える。`pay` はチャージ代の払い方、`to` はチャージ先）/ `expense` 支出（交通系ICなど「残高」ありで払った分は今月の支出合計に入れず残高から引く。カテゴリ別・カテゴリ予算には入れる）
+  - kind: `charge` 残高あり(PASMO・PayPay)へのチャージ（ここで支出に数える。`pay` はチャージ代の払い方、`to` はチャージ先）/ `expense` 支出（交通系ICなど「残高」ありで払った分は今月の支出合計に入れず残高から引く。カテゴリ別・カテゴリ予算には入れる）
   - 残高 = 開始残高 + チャージ − ICでの支払い。設定で今の残高を入れると開始残高を逆算
   - チャージは入力画面の「チャージ」(「その他」の上半分)から。入口 URL `#charge`。`#other` は「その他」の支出(用途メモ欄つき)
+- PayPay も PASMO と同じ「残高」あり(設定 v4 で transit=true)。チャージで支出に数え、PayPay 残高での支払いは残高から引くだけ。チャージ画面は残高ありの支払い方法が複数あると、チャージ先(PASMO / PayPay)を選ぶ(前回の先が初期値)。
 - PayPay 明細: 設定 →「CSV を取り込む」で PayPay アプリの取引履歴 CSV(`paypay.js` が読む)を一覧表示し、まとめて保存。`memo` に店名。
-  - 支払い・請求書払い・送った金額 → `kind: expense`, `pay: paypay`(PayPay は支払いの方で支出に数える)
-  - 返金・受け取った金額 → `kind: refund`(そのカテゴリと今月の支出から差し引く)
-  - チャージ → `kind: charge`, `to: paypay`, `pay` はチャージ元(card/cash/bank)。PayPay は「残高」なしなので支出には数えない(お金の移動)
-  - ポイント獲得 → `kind: point`(記録のみ)。投資・取消などは飛ばす
-  - `src: "paypay:<取引番号>|<取引内容>|<取引方法>|<金額>"` で重複を防ぐ(消した記録も含め、同じ src は二度出さない)。手入力の PayPay 払いと同じ日・同じ金額の支払い行はチェックを外して出す。
+  - 支払い・請求書払い・送った金額 → `kind: expense`。取引方法がクレジット(PayPayカード)なら `pay: card`(支出に数える)、ほかは `pay: paypay`(残高から引く)
+  - 返金・受け取った金額 → `kind: refund`。カテゴリから差し引き、PayPay 残高に足す(カード払いの返金なら今月の支出からも差し引く)
+  - ポイント獲得 → `kind: point`(PayPay 残高に足す)
+  - チャージ → `kind: charge`, `to: paypay`, `pay` はチャージ元(card/cash/bank。PayPay銀行は bank)。支出に数える
+  - 投資・取消などは飛ばす
+  - `src: "paypay:<取引番号>|<取引内容>|<取引方法>|<金額>"` で重複を防ぐ(消した記録も含め、同じ src は二度出さない)。手入力の PayPay 払い・PayPay へのチャージと種類・日付・金額が同じ行はチェックを外して出す。
   - カテゴリは店名から推測。取り込み時に直した店は設定 `shopCat` に覚えて次から使う。
 - updatedAt と論理削除(deleted)は同期用。同じ id は updatedAt が新しい方を残す。
 
