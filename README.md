@@ -46,4 +46,4 @@ create policy own_settings on settings for all using (auth.uid() = user_id) with
 - updatedAt と論理削除(deleted)は同期用。同じ id は updatedAt が新しい方を残す。
 
 ## 更新時
-ファイルを変えたら `sw.js` の `VERSION` を上げる。新しい版は全ファイルをまとめて取り直し(ブラウザのキャッシュを使わない)、次に開いたときに切り替わる。
+ファイルを変えたら `sw.js` の `VERSION` を上げ、`changelog.js` の先頭に同じ版の更新内容を足す(設定の一番下に出る)。新しい版は全ファイルをまとめて取り直し(ブラウザのキャッシュを使わない)、次に開いたときに切り替わる。
