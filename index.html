@@ -67,44 +67,60 @@
 
   <!-- 振り返り -->
   <section id="v-review" class="view scroll-y">
+    <button class="back" id="d-back" hidden>‹ 振り返りに戻る</button>
     <div class="month">
-      <button class="ghost" id="m-prev" aria-label="前の月">‹</button>
-      <label class="m-pick"><h2 id="m-title"></h2><input type="month" id="m-input" aria-label="表示する年月を選ぶ"></label>
-      <button class="ghost" id="m-next" aria-label="次の月">›</button>
+      <button class="ghost" id="m-prev" aria-label="前の日">‹</button>
+      <button class="m-pick" id="m-title" aria-expanded="false" aria-controls="cal" aria-label="日付を選ぶ"></button>
+      <button class="ghost" id="m-next" aria-label="次の日">›</button>
     </div>
-    <button class="m-now" id="m-now" hidden>今月に戻る</button>
+    <div id="cal" class="cal card" hidden></div>
+    <button class="m-now" id="m-now" hidden>今日に戻る</button>
+    <div id="r-basis"></div>
+    <div id="r-main">
+    <div id="r-today" class="card dcard"></div>
     <div id="r-alert"></div>
+    <h3 id="r-mh">この月</h3>
     <div id="r-total" class="card"></div>
+    <div id="r-chart" class="card chart"></div>
     <h3>カテゴリ別</h3>
     <div id="r-cats" class="card rows"></div>
-    <h3>残高 <small>チャージ − 支払い</small></h3>
+    <h3>くわしく</h3>
+    <details class="grp" data-g="r-ic"><summary><span class="gt"><b>残高</b><span class="gd">PASMO・PayPay の残高と、この月のチャージ・支払い</span></span><small id="r-ic-sum"></small></summary>
     <div id="r-ic" class="card rows"></div>
-    <h3>支払い方法 <small>支出のみ</small></h3>
+    </details>
+    <details class="grp" data-g="r-pays"><summary><span class="gt"><b>支払い方法</b><span class="gd">現金・カードなど、何で払ったかの内訳(支出のみ)</span></span><small id="r-pays-sum"></small></summary>
     <div id="r-pays" class="card rows"></div>
+    </details>
     <h3>明細 <small>タップで修正</small></h3>
     <div id="r-list"></div>
+    </div>
+    <div id="r-day" hidden></div>
   </section>
 
   <!-- 設定 -->
   <section id="v-set" class="view scroll-y">
-    <h3>月の予算</h3>
+    <details class="grp" data-g="bud"><summary><span class="gt"><b>月の予算</b><span class="gd">全体とカテゴリごとの、ひと月に使っていい額</span></span></summary>
     <div class="card">
       <label class="row"><span>全体</span><input id="b-total" inputmode="numeric" placeholder="なし"></label>
       <div id="b-cats"></div>
       <p class="note">空欄なら予算なし。80%で黄色、超えると赤で警告します。</p>
     </div>
-    <h3>カテゴリ</h3>
+    </details>
+    <details class="grp" data-g="cat"><summary><span class="gt"><b>カテゴリ</b><span class="gd">入力画面のマスの名前・色・表示</span></span></summary>
     <div class="card"><div id="c-edit"></div><button class="sub" id="c-add">＋ カテゴリを追加</button></div>
-    <h3>支払い方法</h3>
+    </details>
+    <details class="grp" data-g="pm"><summary><span class="gt"><b>支払い方法</b><span class="gd">支払い方法の名前と、残高ありの設定</span></span></summary>
     <div class="card"><div id="pm-edit"></div><button class="sub" id="pm-add">＋ 支払い方法を追加</button></div>
-    <h3>記録</h3>
+    </details>
+    <details class="grp" data-g="rec"><summary><span class="gt"><b>記録</b><span class="gd">位置情報と、PASMO・PayPay の今の残高合わせ</span></span></summary>
     <div class="card">
       <label class="row"><span>位置情報も記録</span><input type="checkbox" id="s-geo" class="sw"></label>
       <p class="note">取れないときは何もせず保存します。</p>
       <p class="note">チャージは入力画面の「チャージ」から。チャージした時に支出に数え、PASMO・PayPay の残高で払った時は残高から引くだけです。アプリの残高とずれたら、上に今の残高を入れると合わせます。</p>
       <div id="s-bal"></div>
     </div>
-    <h3>同期</h3>
+    </details>
+    <details class="grp" data-g="sync"><summary><span class="gt"><b>同期</b><span class="gd">ログインしてほかの端末と記録をそろえる</span></span></summary>
     <div class="card">
       <p class="note" id="sy-state" style="margin:0"></p>
       <div id="sy-form" hidden>
@@ -116,22 +132,26 @@
       <button class="sub" id="sy-now" hidden>今すぐ同期</button>
       <button class="sub" id="sy-out" hidden>ログアウト</button>
     </div>
-    <h3>PayPay の明細</h3>
+    </details>
+    <details class="grp" data-g="pp"><summary><span class="gt"><b>PayPay の明細</b><span class="gd">PayPay の取引履歴 CSV を取り込む</span></span></summary>
     <div class="card">
       <label class="sub file">CSV を取り込む<input type="file" id="i-file" accept=".csv,text/csv,text/comma-separated-values"></label>
       <p class="note">PayPay アプリ → 取引履歴 → 取引履歴のダウンロード で受け取った CSV を選びます。チャージは支出に数え、PayPay 残高での支払いは残高から引くだけにします(PayPay カード払いは支出)。返金・受け取り・ポイントは残高に足します。同じ明細は二度入りません。</p>
     </div>
-    <h3>バックアップ</h3>
+    </details>
+    <details class="grp" data-g="bk"><summary><span class="gt"><b>バックアップ</b><span class="gd">記録のコピー・書き出し・読み込み</span></span></summary>
     <div class="card">
       <button class="sub" id="x-copy">データをコピー</button>
       <button class="sub" id="x-dl">ファイルに書き出す</button>
       <label class="sub file">ファイルから読み込む<input type="file" id="x-in" accept=".json,application/json"></label>
       <p class="note" id="x-info"></p>
     </div>
-    <h3>ホーム画面に置く</h3>
+    </details>
+    <details class="grp" data-g="home"><summary><span class="gt"><b>ホーム画面に置く</b><span class="gd">iPhone のホーム画面からアプリとして開く方法</span></span></summary>
     <div class="card note">
       Safari でこのページを開き、共有ボタン →「ホーム画面に追加」。アイコンを Dock に置くと最短で起動できます。電波がなくても開けて、記録はつながったときに送られます。
     </div>
+    </details>
     <button class="ver" id="ver"></button>
   </section>
 </main>
