@@ -209,9 +209,9 @@ body.arrange .drag{animation:none!important;transform:scale(1.06);opacity:.85;z-
 @media (prefers-reduced-motion:reduce){body.arrange #cats>.cat,body.arrange #cats>.split{animation:none;outline:2px dashed var(--mute);outline-offset:2px}}
 
 /* 振り返りの年月ピッカー */
-.m-pick{position:relative;display:block;text-align:center}
-.m-pick h2::after{content:" ▾";font-size:14px;color:var(--mute)}
-.m-pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border:0;-webkit-appearance:none;appearance:none}
+.m-pick{display:block;width:100%;min-height:48px;text-align:center;font-size:19px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-pick::after{content:" ▾";font-size:14px;color:var(--mute)}
+.m-pick[aria-expanded=true]::after{content:" ▴"}
 .m-now{display:block;margin:6px auto 0;height:34px;padding:0 16px;border-radius:99px;background:var(--key);color:var(--acc);font-weight:800;font-size:14px}
 .m-now[hidden]{display:none}
 .xdel{display:none;position:absolute;top:-8px;left:-8px;width:30px;height:30px;border-radius:50%;background:#6b7280;color:#fff;font-size:22px;font-weight:900;line-height:28px;text-align:center;z-index:2;box-shadow:0 1px 4px #0006}
@@ -266,22 +266,50 @@ details.grp>.card{border-radius:0 0 18px 18px;padding-top:4px}
 .gt b{font-size:16px}
 .gd{font-size:13px;color:var(--mute);line-height:1.35}
 details.grp>summary small{margin-left:auto;max-width:45%;text-align:right;font-size:13px;color:var(--mute)}
-/* 日ごと・月ごとの棒グラフ */
-.vtop{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--mute);margin-bottom:6px}
-.vbars{display:flex;align-items:flex-end;height:120px;gap:2px;border-bottom:1px solid var(--line)}
-.vb{flex:1;padding:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;min-width:0;border-radius:4px 4px 0 0}
-.vb i{display:block;background:var(--acc);opacity:.5;border-radius:4px 4px 0 0}
-.vb.today i,.vb.sel i{opacity:1}
-.vb:active{background:var(--key)}
-.vbars.months{gap:10px;height:130px}
-.vb em{font-style:normal;font-size:11px;color:var(--mute);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}
-.vb.sel em{color:var(--ink);font-weight:700}
-.vax{position:relative;height:18px;font-size:11px;color:var(--mute)}
-.vax span{position:absolute;top:3px;transform:translateX(-50%)}
-.vax.m{display:flex;gap:10px}.vax.m span{position:static;transform:none;flex:1;text-align:center}
+/* 日付のカレンダー(▾で開く。日ごとの使った額つき) */
+.cal{margin-top:6px;padding:10px 10px 12px}
+.cal-h{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;text-align:center}
+.cal-h b{font-size:16px}
+.cal-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;margin-top:4px}
+.cal-w{text-align:center;font-size:11px;color:var(--mute);padding:2px 0}
+.cal-w.sun{color:var(--bad)}.cal-w.sat{color:#4aa8ff}
+.cal-d{height:46px;padding:0;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-variant-numeric:tabular-nums}
+.cal-d b{font-size:15px;font-weight:600}
+.cal-d small{font-size:10px;color:var(--mute);height:13px;line-height:13px;max-width:100%;overflow:hidden}
+.cal-d.today b{color:var(--acc);font-weight:800}
+.cal-d.on{background:var(--acc)}.cal-d.on b,.cal-d.on small{color:#111}
+.cal-d:active{background:var(--keyp)}
+.cal .sub{margin-top:8px;height:42px;line-height:42px;background:var(--bg)}
+/* 選んだ日の支出 */
+.dcard{display:flex;align-items:center;gap:10px;margin-top:8px;padding:12px 14px}
+.dc-l{flex:1;min-width:0}
+.dc-l b{display:block;font-size:26px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+.dc-l small{font-size:13px;color:var(--mute)}
+.dc-go{flex:none;height:44px;padding:0 14px;border-radius:12px;background:var(--bg);color:var(--acc);font-weight:700;font-size:14px}
+#r-mh{margin-top:16px}
+/* 使った額の推移(低めの棒グラフ。日ごと/月ごとを切り替え) */
+.chart{margin-top:10px;padding:10px 14px 8px}
+.cseg{display:grid;grid-template-columns:1fr 1fr;gap:3px;background:var(--bg);border-radius:10px;padding:3px}
+.cseg button{height:34px;padding:0;border-radius:8px;font-size:14px;font-weight:700;color:var(--mute)}
+.cseg button.on{background:var(--key);color:var(--ink)}
+.ctop{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:8px 0 4px;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.ctop b{color:var(--ink);font-size:15px}
+.ctop .cl::before{content:"";display:inline-block;width:14px;border-top:2px dashed var(--mute);vertical-align:middle;margin-right:5px}
+.cbars{position:relative;display:flex;align-items:flex-end;height:64px;gap:2px;border-bottom:1px solid var(--line)}
+.cbars.months{gap:12px;padding:0 4px}
+.cline{position:absolute;left:0;right:0;border-top:2px dashed var(--mute);opacity:.6;pointer-events:none}
+.cb{flex:1;height:100%;padding:0;display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
+.cb i{display:block;background:var(--acc);opacity:.4;border-radius:3px 3px 0 0}
+.cb.hi i{opacity:.65}
+.cb.sel i{opacity:1}
+.cb.sel{background:color-mix(in srgb,var(--acc) 12%,transparent);border-radius:4px 4px 0 0}
+.cax{position:relative;height:18px;font-size:11px;color:var(--mute)}
+.cax span{position:absolute;top:3px;transform:translateX(-50%)}
+.cax.m{display:flex;gap:12px;height:auto;padding:3px 4px 0}
+.cax.m span{position:static;transform:none;flex:1;text-align:center;line-height:1.25}
+.cax.m span small{display:block;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cax.m span.on{color:var(--ink);font-weight:700}
 /* 日の詳細 */
-.dnav{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;margin:4px 0 8px}
-.dnav b{text-align:center;font-size:18px}
 .hb{padding:8px 0}
 .hb .t{display:flex;justify-content:space-between;gap:8px;font-size:15px;font-weight:700}
 .bar1{height:10px;border-radius:0 4px 4px 0;background:var(--line);margin-top:5px;overflow:hidden}

@@ -68,18 +68,18 @@
   <!-- 振り返り -->
   <section id="v-review" class="view scroll-y">
     <div class="month">
-      <button class="ghost" id="m-prev" aria-label="前の月">‹</button>
-      <label class="m-pick"><h2 id="m-title"></h2><input type="month" id="m-input" aria-label="表示する年月を選ぶ"></label>
-      <button class="ghost" id="m-next" aria-label="次の月">›</button>
+      <button class="ghost" id="m-prev" aria-label="前の日">‹</button>
+      <button class="m-pick" id="m-title" aria-expanded="false" aria-controls="cal" aria-label="日付を選ぶ"></button>
+      <button class="ghost" id="m-next" aria-label="次の日">›</button>
     </div>
-    <button class="m-now" id="m-now" hidden>今月に戻る</button>
+    <div id="cal" class="cal card" hidden></div>
+    <button class="m-now" id="m-now" hidden>今日に戻る</button>
     <div id="r-main">
+    <div id="r-today" class="card dcard"></div>
     <div id="r-alert"></div>
+    <h3 id="r-mh">この月</h3>
     <div id="r-total" class="card"></div>
-    <h3>日ごと <small>棒を押すとその日の内訳</small></h3>
-    <div id="r-days" class="card"></div>
-    <h3>月ごと <small>棒を押すとその月へ</small></h3>
-    <div id="r-months" class="card"></div>
+    <div id="r-chart" class="card chart"></div>
     <h3>カテゴリ別</h3>
     <div id="r-cats" class="card rows"></div>
     <h3>くわしく</h3>
