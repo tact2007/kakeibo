@@ -386,9 +386,36 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Enter' && !$('a-next').disabled) goPay();
 });
 $('a-back').onclick = () => show('home');
-const DAYS = ['今日', '昨日', 'おととい'];
-function renderDay() { $('a-day').textContent = DAYS[draft.dayOffset]; $('a-day').classList.toggle('past', draft.dayOffset > 0); }
-$('a-day').onclick = () => { draft.dayOffset = (draft.dayOffset + 1) % DAYS.length; renderDay(); };
+// 記録する日: 押すたびに 今日 → 昨日 → 以前(カレンダーで選ぶ)。以前の日を選んだ後に押すと今日に戻る
+const dayLabel = n => { if (n === 0) return '今日'; if (n === 1) return '昨日'; const d = new Date(); d.setDate(d.getDate() - n); return `${d.getMonth() + 1}/${d.getDate()}`; };
+function renderDay() { $('a-day').textContent = dayLabel(draft.dayOffset); $('a-day').classList.toggle('past', draft.dayOffset > 0); }
+$('a-day').onclick = () => {
+  if (draft.dayOffset === 0) { draft.dayOffset = 1; renderDay(); }
+  else if (draft.dayOffset === 1) openDayPick();
+  else { draft.dayOffset = 0; renderDay(); }
+};
+let pickRef = null;
+function openDayPick() {
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  if (!pickRef) { pickRef = new Date(t0); pickRef.setDate(1); }
+  const y = pickRef.getFullYear(), m = pickRef.getMonth(), first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+  const sel = new Date(t0); sel.setDate(sel.getDate() - draft.dayOffset);
+  const sh = $('sheet');
+  sh.innerHTML = `<div class="in dpick"><h4>いつの記録？</h4>
+    <div class="picks"><button data-off="0" class="${draft.dayOffset === 0 ? 'on' : ''}">今日</button><button data-off="1" class="${draft.dayOffset === 1 ? 'on' : ''}">昨日</button></div>
+    <div class="cal-h"><button class="ghost" data-pm="-1" aria-label="前の月">‹</button><b>${y}年${m + 1}月</b><button class="ghost" data-pm="1" aria-label="次の月" ${y === t0.getFullYear() && m === t0.getMonth() ? 'disabled' : ''}>›</button></div>
+    <div class="cal-g">${[...'日月火水木金土'].map((w, i) => `<span class="cal-w${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</span>`).join('')}${'<span></span>'.repeat(first)}${[...Array(days)].map((_, i) => {
+      const d = new Date(y, m, i + 1), off = Math.round((t0 - d) / 86400000);
+      return `<button class="cal-d${d.getTime() === sel.getTime() ? ' on' : ''}${off === 0 ? ' today' : ''}" data-off="${off}" ${off < 0 ? 'disabled' : ''} aria-label="${m + 1}月${i + 1}日"><b>${i + 1}</b></button>`; }).join('')}</div>
+    <button class="sub" id="dp-close">閉じる</button></div>`;
+  sh.hidden = false;
+  sh.onclick = e => {
+    if (e.target === sh || e.target.id === 'dp-close') { sh.hidden = true; return; }
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.pm) { pickRef.setMonth(pickRef.getMonth() + +b.dataset.pm); openDayPick(); return; }
+    if (b.dataset.off !== undefined) { draft.dayOffset = +b.dataset.off; renderDay(); sh.hidden = true; pickRef = null; }
+  };
+}
 $('a-next').onclick = goPay;
 
 // ---- 3. 支払い方法 ----
@@ -537,21 +564,26 @@ async function renderReview() {
   if (!$('cal').hidden) renderCal();
 
   const t = totals(monthEntries);           // t.all = 支出額(月予算に使う)、t.byCat = 買い物額(カテゴリ予算に使う)
-  const tot = sumRc(monthEntries);           // 選んだ数え方での月の合計
+  // 見ている範囲: 日ごとのときは選んだ日、月ごとのときは選んだ月。上の合計・カテゴリ別・明細はこの範囲で数える
+  selEntries = isMon ? monthEntries : monthEntries.filter(e => day0(e.ts) === selDay);
+  const tot = sumRc(selEntries), selLab = isMon ? `${mo}月` : `${mo}月${sd.getDate()}日`;
   const now = new Date(), isNow = now.getTime() >= a && now.getTime() < b;
   const days = lastDay(monthRef.getFullYear(), monthRef.getMonth());
   const tb = S.budgets.total;
 
-  // 1) 数え方・月の合計・月予算(支出額で固定)
+  // 1) 数え方・選んだ範囲の合計・月予算(支出額で固定。日ごとのときは1行だけ)
   let bud = '';
-  if (tb) {
+  if (tb && !isMon) {
+    const left = tb - t.all, lv = level(t.all, tb), dl = days - now.getDate() + 1;
+    bud = `<div class="mbud one ${lv}"><span>${mo}月の予算の残り${rBasis === 'use' ? ' <em>支出額基準</em>' : ''}</span><b>${left >= 0 ? yen(left) : yen(-left) + ' 超過'}</b>${isNow && left > 0 ? `<small>残り${dl}日で 1日 ${yen(left / dl)}</small>` : ''}</div>`;
+  } else if (tb) {
     const left = tb - t.all, lv = level(t.all, tb);
     const perDay = isNow && left > 0 ? ` ・ 残り${days - now.getDate() + 1}日で 1日 ${yen(left / (days - now.getDate() + 1))}` : '';
-    bud = `<div class="mbud ${lv}"><div class="bl"><span>月予算の残り${rBasis === 'use' ? ' <em>支出額基準</em>' : ''}</span><b>${left >= 0 ? yen(left) : yen(-left) + ' 超過'}</b></div>
+    bud = `<div class="mbud ${lv}"><div class="bl"><span>${mo}月の予算の残り${rBasis === 'use' ? ' <em>支出額基準</em>' : ''}</span><b>${left >= 0 ? yen(left) : yen(-left) + ' 超過'}</b></div>
       ${meter(t.all, tb, lv)}<div class="bm">支出額 ${yen(t.all)} ／ 予算 ${yen(tb)}${perDay}</div></div>`;
   }
   $('r-head').innerHTML = `<div class="bseg" role="radiogroup" aria-label="数え方">${Object.entries(R_LABEL).map(([k, v]) => `<button role="radio" aria-checked="${k === rBasis}" data-rb="${k}" class="${k === rBasis ? 'on' : ''}">${v}<small>${R_NOTE[k]}</small></button>`).join('')}</div>
-    <div class="mtot"><span>${mo}月の${R_LABEL[rBasis]}</span><b>${yen(tot)}</b><small>${countLab(monthEntries)}</small></div>${bud}`;
+    <div class="mtot"><span>${selLab}の${R_LABEL[rBasis]}</span><b>${yen(tot)}</b><small>${countLab(selEntries)}</small></div>${bud}`;
 
   // 2) グラフ(日ごと / 月ごと)。グラフ全体で指に近い日を選ぶ。横になぞると選び直し、離すと確定
   const daySum = Array(days).fill(0);
@@ -579,18 +611,19 @@ async function renderReview() {
   }
 
   // 3) 選んだ日(月ごとのときは選んだ月)の合計と明細。多いときは直近5件と「すべて見る」
-  selEntries = isMon ? monthEntries : monthEntries.filter(e => day0(e.ts) === selDay);
   const N = 5;
-  $('r-sel').innerHTML = `<div class="selh"><span>${isMon ? `${mo}月の明細` : `${mo}月${sd.getDate()}日（${WD[sd.getDay()]}）`}</span><b>${yen(sumRc(selEntries))}</b></div>` +
+  $('r-sel').innerHTML = `<h3>${selLab}の明細 <small>タップで修正</small></h3>` +
     (selEntries.length ? entList(selEntries.slice(0, N), isMon) : `<div class="empty sm">${isMon ? 'この月' : 'この日'}の記録はありません</div>`) +
     (selEntries.length > N ? `<button class="sub" id="sel-all">すべて見る（${selEntries.length}件）›</button>` : '');
 
-  // 4) カテゴリ別(選んだ数え方。合計は月の合計と同じ)
-  $('r-cats').innerHTML = catRows(monthEntries, t, tot) || '<div class="empty sm">まだ記録がありません</div>';
+  // 4) カテゴリ別(選んだ範囲・選んだ数え方。合計は上の合計と同じ)
+  $('r-ch').innerHTML = `${selLab}のカテゴリ別`;
+  $('r-cats').innerHTML = catRows(selEntries, totals(selEntries), tot) || `<div class="empty sm">${isMon ? 'この月' : 'この日'}の記録はありません</div>`;
 
   // 5) カテゴリ予算(残高払いも含めた買い物額で判定)
   const bc = S.categories.filter(c => S.budgets[c.id] && (!c.deleted));
-  $('r-budw').hidden = !bc.length;
+  $('r-budw').hidden = !bc.length || !isMon;   // カテゴリ予算は月の話なので月ごとのときだけ
+  $('r-bh').innerHTML = `${mo}月のカテゴリ予算 <small>買い物額基準</small>`;
   $('r-bud').innerHTML = bc.map(c => {
     const sp = t.byCat[c.id] || 0, bd = S.budgets[c.id], lv = level(sp, bd), wal = t.walletByCat[c.id] || 0;
     const parts = wal ? ` ・ 現金・カード等 ${yen(sp - wal)} ＋ 残高払い ${yen(wal)}` : '';
