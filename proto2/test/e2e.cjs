@@ -6,8 +6,8 @@ const R = []; const check = async (n, f) => { try { await f(); R.push(['PASS', n
   const b = await chromium.launch();
   for (const [w, h] of [[375, 812], [375, 667]]) {
     const sz = `${w}x${h}`;
-    const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, timezoneId: 'Asia/Tokyo', locale: 'ja-JP', hasTouch: false });
-    const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+    const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, timezoneId: 'Asia/Tokyo', locale: 'ja-JP', hasTouch: false, serviceWorkers: 'block' });
+    const p = await ctx.newPage(); await p.route(/supabase\.co/, r => r.abort()); const errs = []; p.on('pageerror', e => errs.push(e.message));
     const net = []; p.on('request', r => { if (!r.url().startsWith('http://localhost')) net.push(r.url()); });
     await p.goto(URL); await p.waitForFunction(() => window.__kbReady);
     const text = async s => (await p.textContent(s)).replace(/\s+/g, '');
@@ -26,7 +26,7 @@ const R = []; const check = async (n, f) => { try { await f(); R.push(['PASS', n
     await check(`${sz} 食費580円の現金払いが6タップで保存`, async () => { assert.equal(taps, 6); assert.match(await text('#toast'), /食費¥580を記録/); });
     const rec = async (cat, digits, pay) => { await p.click(`.cat[data-id=${cat}]`); for (const k of digits) await p.click(`#pad [data-k="${k}"]`); await p.click('#a-next'); await p.click(`.pay[data-id=${pay}]`); await wait(); };
     await rec('charge', '1000', 'card'); await rec('food', '300', 'ic');
-    await check(`${sz} 入力画面の保存先表示は控えめ`, async () => assert.match(await text('#sum'), /端末に保存/));
+    await check(`${sz} 入力画面の保存先表示は控えめ`, async () => assert.match(await text('#sum'), /端末に保存（試作2/));
     await p.click('#tabs [data-v=set]'); await p.click('details[data-g=bud] summary');
     await p.fill('#b-total', '2000'); await p.dispatchEvent('#b-total', 'change'); await wait();
     await p.fill('[data-b=food]', '800'); await p.dispatchEvent('[data-b=food]', 'change'); await wait();
@@ -37,10 +37,12 @@ const R = []; const check = async (n, f) => { try { await f(); R.push(['PASS', n
       assert.match(await text('#r-head .bseg .on'), /買い物額/); assert.match(await text('.mtot'), /12月20日の買い物額¥880/);
       assert.match(await text('#r-cats'), /食費¥880100%/); assert.doesNotMatch(await text('#r-cats'), /チャージ/); assert.equal(await catSum(), 880);
     });
-    await check(`${sz} 買い物額でも月予算の残り420・あと35/日・支出額基準`, async () => { const t = await text('.mbud'); assert.match(t, /残り支出額基準¥420/); assert.match(t, /残り12日で1日¥35/); });
-    await check(`${sz} 日ごとでは月のカテゴリ予算を出さず、月予算は1行(12月と明記)`, async () => { assert(await p.isHidden('#r-budw')); assert.match(await text('.mbud'), /^12月の予算の残り/); });
+    await check(`${sz} 日ごと: 月予算は「12月予算の残り（現在）¥420」の1行だけ・1日あたりとカテゴリ予算は出さない`, async () => { const t = await text('.mbud'); assert.match(t, /^12月予算の残り（現在）支出額基準¥420$/); assert(await p.isHidden('#r-budw')); });
+    await p.click('[data-cmode=month]'); await wait();
+    await check(`${sz} 月ごと: 月予算420・残り12日で1日¥35`, async () => { const t = await text('.mbud'); assert.match(t, /残り支出額基準¥420/); assert.match(t, /残り12日で1日¥35/); });
     await check(`${sz} カテゴリ予算: 食費880/800・80超過・現金等580＋残高払い300`, async () => { const t = await text('#r-bud'); assert.match(t, /食費¥880／¥800/); assert.match(t, /¥80超過/); assert.match(t, /現金・カード等¥580＋残高払い¥300/); });
     await check(`${sz} PASMO残高700`, async () => assert.match(await text('#r-ic-sum'), /PASMO¥700/));
+    await p.click('[data-cmode=day]'); await wait();
     await check(`${sz} グラフ・選んだ日・カレンダーも880`, async () => { assert.match(await text('#c-cur'), /12月20日¥880/); assert.match(await text('.mtot'), /¥880/); await p.click('#m-title'); await wait(); assert.match(await text('#cal .cal-d.on'), /20880/); await p.click('#m-title'); await noH(); });
     await check(`${sz} 集計外の記録に印(チャージ)`, async () => assert.match(await text('#r-sel'), /チャージ集計外/));
     await p.screenshot({ path: `${OUT}/${sz}-3-use.png`, fullPage: false });
@@ -53,7 +55,7 @@ const R = []; const check = async (n, f) => { try { await f(); R.push(['PASS', n
       assert.match(t, /チャージ¥1,00063%/); assert.match(t, /食費¥58037%/); assert.equal(await catSum(), 1580);
     });
     await check(`${sz} 支出額でも月予算の残り420・あと35/日・食費80超過・PASMO700は同じ`, async () => {
-      const t = await text('.mbud'); assert.match(t, /残り¥420/); assert.doesNotMatch(t, /支出額基準/); assert.match(t, /残り12日で1日¥35/);
+      const t = await text('.mbud'); assert.match(t, /残り（現在）¥420/); assert.doesNotMatch(t, /支出額基準/);
       assert.match(await text('#r-bud'), /¥80超過/); assert.match(await text('#r-ic-sum'), /PASMO¥700/);
     });
     await check(`${sz} 日・月のグラフも1,580`, async () => { assert.match(await text('#c-cur'), /12月20日¥1,580/); await p.click('[data-cmode=month]'); await wait(); assert.match(await text('#c-cur'), /12月¥1,580/); });
@@ -129,24 +131,37 @@ const R = []; const check = async (n, f) => { try { await f(); R.push(['PASS', n
     });
     await ctx.close();
     // 記録0件: 不正な割合が出ない
-    const c0 = await b.newContext({ viewport: { width: w, height: h }, timezoneId: 'Asia/Tokyo' }); const q = await c0.newPage();
+    const c0 = await b.newContext({ viewport: { width: w, height: h }, timezoneId: 'Asia/Tokyo', serviceWorkers: 'block' }); const q = await c0.newPage(); await q.route(/supabase\.co/, r => r.abort());
     await q.goto(URL); await q.waitForFunction(() => window.__kbReady); await q.click('#tabs [data-v=review]'); await q.waitForTimeout(250);
     await check(`${sz} 記録0件で NaN・不正な割合が出ない`, async () => { const t = await q.textContent('#v-review'); assert.doesNotMatch(t, /NaN|Infinity|undefined/); for (const m of ['spend', 'use']) { await q.click(`#r-head [data-rb=${m}]`); await q.waitForTimeout(150); assert.doesNotMatch(await q.textContent('#v-review'), /NaN|Infinity|%/); } });
     await q.click('#tabs [data-v=home]'); await q.click('.cat[data-id=food]');
-    await check(`${sz} 日付: 今日 → 昨日 → カレンダーで以前を選ぶ`, async () => {
+    await check(`${sz} 日付: 今日 → 昨日 → カレンダー(先の日は予定)・支払い画面と通知に日付`, async () => {
       const lab = async () => (await q.textContent('#a-day')).trim();
       assert.equal(await lab(), '今日'); await q.click('#a-day'); assert.equal(await lab(), '昨日');
       await q.click('#a-day'); assert(await q.isVisible('#sheet .dpick')); assert(await q.isEnabled('#sheet [data-off="-1"]'));
       await q.click('#sheet [data-off="5"]'); assert(await q.isHidden('#sheet')); assert.equal(await lab(), '12/15');
-      for (const k of '250') await q.click(`#pad [data-k="${k}"]`); await q.click('#a-next'); await q.click('.pay[data-id=cash]'); await q.waitForTimeout(250);
-      await q.click('#tabs [data-v=review]'); await q.waitForTimeout(200); await q.click('#m-title'); await q.waitForTimeout(200);
-      assert.match((await q.textContent('#cal [data-cd]:nth-of-type(1)')) !== null ? (await q.$eval(`#cal .cal-d[aria-label^="12月15日"]`, e => e.textContent)) : '', /250/);
-      await q.click('#m-title'); await q.click('#tabs [data-v=home]'); await q.click('.cat[data-id=food]'); assert.equal(await lab(), '今日');
-      await q.click('#a-day'); await q.click('#a-day'); await q.click('#sheet [data-off="1"]'); assert.equal(await lab(), '昨日');
-      await q.click('#a-day'); await q.click('#sheet [data-off="-5"]'); assert.equal(await lab(), '12/25');
-      await q.click('#pad [data-k="9"]'); await q.click('#a-next'); await q.click('.pay[data-id=cash]'); await q.waitForTimeout(250);
-      await q.click('#tabs [data-v=review]'); await q.waitForTimeout(200); await q.click('[data-cmode=month]'); await q.waitForTimeout(200);
-      assert.match((await q.textContent('#r-sel')).replace(/\s+/g, ''), /12\/25.*食費予定/);
+      for (const k of '250') await q.click(`#pad [data-k="${k}"]`); await q.click('#a-next');
+      assert.match((await q.textContent('#p-sum')).replace(/\s+/g, ''), /^12\/15食費¥250$/);
+      await q.click('.pay[data-id=cash]'); await q.waitForTimeout(250);
+      assert.match((await q.textContent('#toast')).replace(/\s+/g, ''), /12\/15食費¥250を記録/);
+      await q.click('.cat[data-id=food]'); assert.equal(await lab(), '今日');   // 次の入力は今日に戻る
+      await q.click('#a-back');
+    });
+    await q.click('#tabs [data-v=review]'); await q.waitForTimeout(200);
+    await check(`${sz} 15日: カレンダー250・日ごとの支払い方法は現金¥250の1種類`, async () => {
+      await q.click('#m-title'); await q.waitForTimeout(200);
+      assert.match(await q.$eval(`#cal .cal-d[aria-label^="12月15日"]`, e => e.textContent), /250/);
+      await q.click('#cal .cal-d[aria-label^="12月15日"]'); await q.waitForTimeout(250);
+      assert.match((await q.textContent('.mtot')).replace(/\s+/g, ''), /12月15日の買い物額¥250/);
+      assert.match((await q.textContent('#r-pays-sum')).replace(/\s+/g, ''), /12月15日1種類/);
+      assert.match((await q.textContent('#r-pays')).replace(/\s+/g, ''), /^現金¥250$/);
+      await q.click('[data-cmode=month]'); await q.waitForTimeout(200); await q.click('#m-title'); await q.waitForTimeout(200); await q.click('#cal .cal-d[aria-label^="12月15日"]'); await q.waitForTimeout(250);
+      assert.match((await q.textContent('.mtot')).replace(/\s+/g, ''), /12月15日/);
+    });
+    await check(`${sz} 支払い方法の設定: ✕も44×44・案内は上に`, async () => {
+      await q.click('#tabs [data-v=set]'); await q.click('details[data-g=pm] summary');
+      const r = await q.$eval('[data-pd="0"]', e => e.getBoundingClientRect().toJSON()); assert(r.width >= 44 && r.height >= 44, JSON.stringify(r));
+      assert.match(await q.textContent('#pm-edit .pmhint'), /↑↓で並べ替え。よく使うものは下へ/);
     });
     await c0.close();
   }
