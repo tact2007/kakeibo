@@ -16,6 +16,14 @@ create policy own_entries on entries for all using (auth.uid() = user_id) with c
 create policy own_settings on settings for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 ```
 
+予定（試験中・ver 1.14.0〜）を複数の端末で同期するときだけ、次も実行します（予定は entries とは別の表なので、古い版のアプリには届きません）。
+
+```sql
+create table plans (id uuid primary key, user_id uuid not null default auth.uid() references auth.users on delete cascade, updated_at bigint not null, data jsonb not null);
+alter table plans enable row level security;
+create policy own_plans on plans for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+```
+
 ## 置き方（どれも無料）
 - **GitHub Pages**: 公開リポジトリにこのフォルダの中身を置き、Settings → Pages で main ブランチを公開。
 - **Cloudflare Pages**: ダッシュボード → Workers & Pages → Create → Pages → Upload assets にフォルダをドラッグ。
@@ -30,6 +38,7 @@ create policy own_settings on settings for all using (auth.uid() = user_id) with
 ## データ
 - 端末内の IndexedDB に保存し、ログイン中は Supabase と同期（`store.js`）。設定 → バックアップでコピー/書き出し/読み込み。
 - iOS ではホーム画面のアプリと Safari の端末内データは別々ですが、同じアカウントでログインすれば同期されます。
+- 予定（試験中）: IndexedDB の kv['plans'] とバックアップの `plans` 配列、Supabase の plans 表に保存（entries には入れない）。`{id, ts, amount, cat, pay, kind, to?, memo?, status: plan|done|cancelled, entryId?, confirmedAt?, undoneAt?, createdAt, updatedAt}`。確定すると同じ id の実績を1件作る
 - エントリ: `{id, ts, amount, cat, pay, kind, to?, geo?, memo?, src?, createdAt, updatedAt, deleted}`
   - kind: `charge` 残高あり(PASMO・PayPay)へのチャージ（ここで支出に数える。`pay` はチャージ代の払い方、`to` はチャージ先）/ `expense` 支出（交通系ICなど「残高」ありで払った分は今月の支出合計に入れず残高から引く。カテゴリ別・カテゴリ予算には入れる）
   - 残高 = 開始残高 + チャージ − ICでの支払い。設定で今の残高を入れると開始残高を逆算

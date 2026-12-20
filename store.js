@@ -41,6 +41,27 @@ class IdbStore {
   async putEntry(e) { await req(this.tx('entries', 'readwrite').put(e)); return e; }
   async getSettings() { return req(this.tx('kv').get('settings')); }
   async saveSettings(s) { await req(this.tx('kv', 'readwrite').put(s, 'settings')); return s; }
+  // 予定は kv の 'plans' に置く(entries には入れない)。旧版(1.13.0 まで)は kv の 'settings' しか読まないので、予定が実績に混ざらない。
+  // DB の版は上げない(上げると旧版に戻したときに開けなくなる)
+  async allPlans() { return (await req(this.tx('kv').get('plans'))) || []; }
+  async putPlan(p) {
+    const t = this.db.transaction('kv', 'readwrite'), s = t.objectStore('kv');
+    const all = (await req(s.get('plans'))) || [], i = all.findIndex(x => x.id === p.id);
+    if (i >= 0) all[i] = p; else all.push(p);
+    s.put(all, 'plans');
+    await new Promise((ok, ng) => { t.oncomplete = ok; t.onerror = t.onabort = () => ng(t.error); });
+    return p;
+  }
+  // 予定の更新と実績の作成/削除を1つのトランザクションで行う(片方だけ成功しない)。
+  // fn(予定, 同じ id の実績) が {plan, entry} を返す。null なら何もしない
+  async planTx(id, fn) {
+    const t = this.db.transaction(['kv', 'entries'], 'readwrite'), kv = t.objectStore('kv'), es = t.objectStore('entries');
+    const all = (await req(kv.get('plans'))) || [], i = all.findIndex(x => x.id === id);
+    const r = i < 0 ? null : fn(all[i], await req(es.get(id)));
+    if (r) { all[i] = r.plan; kv.put(all, 'plans'); if (r.entry) es.put(r.entry); }
+    await new Promise((ok, ng) => { t.oncomplete = ok; t.onerror = t.onabort = () => ng(t.error); });
+    return r;
+  }
 }
 
 // IndexedDB が使えない環境用(プレビュー等)。localStorage、それも駄目ならメモリ。
@@ -62,6 +83,31 @@ class LocalStore {
   }
   async getSettings() { return this._get('kb.settings', null); }
   async saveSettings(s) { this._set('kb.settings', s); return s; }
+  async allPlans() { return this._get('kb.plans', []); }
+  async putPlan(p) {
+    const a = this._get('kb.plans', []); const i = a.findIndex(x => x.id === p.id);
+    if (i >= 0) a[i] = p; else a.push(p);
+    this._set('kb.plans', a); return p;
+  }
+  async planTx(id, fn) {
+    const a = this._get('kb.plans', []), i = a.findIndex(x => x.id === id);
+    const r = i < 0 ? null : fn(a[i], await this.getEntry(id));
+    if (r) { if (r.entry) await this.putEntry(r.entry); a[i] = r.plan; this._set('kb.plans', a); }
+    return r;
+  }
+}
+
+// 予定同士の突き合わせ(同期・読み込み)。基本は新しい方。ただし「支払い済み」は、相手がその確定を
+// 知らずに延期・取消・変更しただけなら上書きさせない(確定を巻き戻さない)。確定の取り消し(undoneAt)は通す。
+// 戻り値: { keep: 残す方, conflict: 黙って捨てた変更があったか }
+export function mergePlan(cur, inc) {
+  if (!cur) return { keep: inc, conflict: false };
+  const newer = (inc.updatedAt || 0) > (cur.updatedAt || 0) ? inc : cur, older = newer === inc ? cur : inc;
+  if (older.status === 'done' && newer.status !== 'done' && !((newer.undoneAt || 0) >= (older.confirmedAt || 0)))
+    return { keep: older, conflict: true };
+  // 両方とも支払い済みで、紐付けた実績が違う(別の端末でそれぞれ確定した)
+  const conflict = cur.status === 'done' && inc.status === 'done' && cur.entryId !== inc.entryId;
+  return { keep: newer, conflict };
 }
 
 // ---- Supabase 同期 ----
@@ -75,7 +121,43 @@ const withTimeout = (p, ms = 10000) => Promise.race([p, new Promise((_, ng) => s
 const ok = r => { if (r.error) throw r.error; return r.data; };
 
 class Sync {
-  constructor(local) { this.local = local; this.sb = null; this.user = null; this.failed = false; }
+  constructor(local) { this.local = local; this.sb = null; this.user = null; this.failed = false; this.planErr = null; }
+  // 予定の同期は設定で予定を使う端末だけ。表 plans が無い・失敗しても、実績の同期は止めない
+  get plansOn() { try { return localStorage.getItem('kb.plans') === '1'; } catch { return false; } }
+  get planOutbox() { return ls.get('kb.planOutbox', []); }
+  markPlans(ids) { const o = new Set(this.planOutbox); ids.forEach(i => o.add(i)); ls.set('kb.planOutbox', [...o]); this.flush(); }
+  async flushPlans() {
+    const ids = this.planOutbox; if (!ids.length) return;
+    const all = new Map((await this.local.allPlans()).map(p => [p.id, p]));
+    const rows = ids.map(id => all.get(id)).filter(Boolean).map(p => ({ id: p.id, updated_at: p.updatedAt || 0, data: p }));
+    for (let i = 0; i < rows.length; i += 200) ok(await withTimeout(this.sb.from('plans').upsert(rows.slice(i, i + 200))));
+    ls.set('kb.planOutbox', this.planOutbox.filter(i => !ids.includes(i)));
+  }
+  async pullPlans() {
+    const since = ls.get('kb.plansPulledAt', 0), started = Date.now();
+    let changed = false;
+    for (let from = 0; ; from += 1000) {
+      const rows = ok(await withTimeout(this.sb.from('plans').select('data,updated_at').gt('updated_at', since - 600000).order('updated_at').range(from, from + 999)));
+      const mine = new Map((await this.local.allPlans()).map(p => [p.id, p]));
+      for (const r of rows) {
+        const cur = mine.get(r.data.id), m = mergePlan(cur, r.data);
+        if (m.conflict) this.onPlanConflict?.(m.keep);
+        if (m.keep !== cur && JSON.stringify(m.keep) !== JSON.stringify(cur)) { await this.local.putPlan(m.keep); changed = true; }
+        if (m.keep !== r.data && (m.keep.updatedAt || 0) <= (r.data.updatedAt || 0)) {
+          // 確定を守った: サーバーにも確定を送り直す(新しい時刻で)
+          const fix = { ...m.keep, updatedAt: Date.now() }; await this.local.putPlan(fix); this.markPlans([fix.id]);
+        }
+      }
+      if (rows.length < 1000) break;
+    }
+    ls.set('kb.plansPulledAt', started);
+    return changed;
+  }
+  async syncPlans(dir) {
+    if (!this.plansOn || !this.sb || !this.user) return false;
+    try { const c = dir === 'push' ? await this.flushPlans() : await this.pullPlans(); this.planErr = null; return c; }
+    catch (err) { const m = String(err?.message || err); this.planErr = /plans|PGRST205|42P01|relation/.test(m) ? 'notable' : m; return false; }
+  }
   get configured() { return !!(SUPABASE_URL && SUPABASE_ANON_KEY && globalThis.supabase?.createClient); }
   async init() {
     if (!this.configured) return;
@@ -120,6 +202,7 @@ class Sync {
             if (s) ok(await withTimeout(this.sb.from('settings').upsert({ updated_at: s.updatedAt || Date.now(), data: s })));
             ls.set('kb.settingsDirty', false);
           }
+          await this.syncPlans('push');
           this.failed = false;
         } catch (err) { this.failed = true; this.lastError = String(err?.message || err); }
         this.onStatus?.();
@@ -149,6 +232,7 @@ class Sync {
       const mine = await this.local.getSettings();
       if (st && !ls.get('kb.settingsDirty', false) && (!mine || (mine.updatedAt || 0) < st.updated_at)) { await this.local.saveSettings(st.data); changed = true; }
       ls.set('kb.pulledAt', started);
+      if (await this.syncPlans('pull')) changed = true;
       this.failed = false;
     } catch (err) { this.failed = true; this.lastError = String(err?.message || err); }
     this.onStatus?.();
@@ -163,12 +247,13 @@ class Sync {
     if (d.session) await this.firstSync();
     return !!d.session;   // false: 確認メールのリンクを押してからログイン
   }
-  async signOut() { await this.sb.auth.signOut(); this.user = null; ls.set('kb.pulledAt', 0); this.onStatus?.(); }
+  async signOut() { await this.sb.auth.signOut(); this.user = null; ls.set('kb.pulledAt', 0); ls.set('kb.plansPulledAt', 0); this.onStatus?.(); }
   // ログイン直後: この端末の記録を全部送り、相手側の記録を全部取り込む
   async firstSync() {
     this.user = (await this.sb.auth.getSession()).data.session?.user || null;
-    ls.set('kb.pulledAt', 0);
+    ls.set('kb.pulledAt', 0); ls.set('kb.plansPulledAt', 0);
     this.markAll((await this.local.allEntries()).map(e => e.id));
+    if (this.plansOn) ls.set('kb.planOutbox', (await this.local.allPlans()).map(p => p.id));
     await this.pull();
     if ((await this.local.getSettings()) && !ls.get('kb.settingsDirty', false)) {
       const st = ok(await this.sb.from('settings').select('updated_at').maybeSingle());
@@ -216,6 +301,65 @@ export class Store {
   updateEntry(e) { return this._put({ ...e, updatedAt: Date.now() }); }
   deleteEntry(e) { return this._put({ ...e, deleted: true, updatedAt: Date.now() }); }
   restoreEntry(e) { return this._put({ ...e, deleted: false, updatedAt: Date.now() }); }
+  // ---- 予定(実績とは別に保存) ----
+  // 予定: {id, ts, kind, cat, amount, pay, to?, memo?, status: 'plan'|'done'|'cancelled', entryId?, confirmedAt?, undoneAt?, createdAt, updatedAt}
+  // 確定すると、同じ id の実績を1件だけ作る(2台で同時に確定しても実績は同じ id なので1件)
+  allPlans() { return this.b.allPlans(); }
+  async listPlans() {
+    const act = (await this.b.allPlans()).filter(p => p.status === 'plan');
+    // 別の端末で確定された実績(同じ id)がもう届いているのに、予定がまだ残っている(予定の同期が遅れた・行き違い)なら、確定済みとして扱う
+    const out = [];
+    for (const p of act) {
+      const e = await this.b.getEntry(p.id);
+      if (e && !e.deleted) { const d = await this._putPlan({ ...p, status: 'done', entryId: p.id, confirmedAt: e.createdAt || e.updatedAt || Date.now(), updatedAt: Date.now() }); this.sync.onPlanConflict?.(d); }
+      else out.push(p);
+    }
+    return out.sort((x, y) => x.ts - y.ts);
+  }
+  async _putPlan(p) { await this.b.putPlan(p); this.sync.markPlans([p.id]); return p; }
+  addPlan(p) { const now = Date.now(); return this._putPlan({ id: uid(), createdAt: now, updatedAt: now, ...p, status: 'plan' }); }
+  async updatePlan(p) {
+    const cur = (await this.b.allPlans()).find(x => x.id === p.id);
+    if (!cur || cur.status !== 'plan') return false;   // ほかで確定・取消済み(保存の失敗とは区別する)
+    return this._putPlan({ ...cur, ...p, status: 'plan', updatedAt: Date.now() });
+  }
+  async cancelPlan(id) {
+    const cur = (await this.b.allPlans()).find(x => x.id === id);
+    if (!cur || cur.status !== 'plan') return false;
+    return this._putPlan({ ...cur, status: 'cancelled', updatedAt: Date.now() });
+  }
+  async restorePlan(id) {   // 取消の取り消し
+    const cur = (await this.b.allPlans()).find(x => x.id === id);
+    if (!cur || cur.status !== 'cancelled') return false;
+    return this._putPlan({ ...cur, status: 'plan', updatedAt: Date.now() });
+  }
+  // 支払い済みにする: 予定を done にし、同じ id の実績を作る。すでに確定済みなら null(二重に作らない)
+  async confirmPlan(id, { ts, amount, pay }) {
+    const now = Date.now();
+    const r = await this.b.planTx(id, (p, ex) => {
+      if (p.status !== 'plan') return null;
+      const { status, entryId, confirmedAt, undoneAt, createdAt, updatedAt, ...body } = p;
+      const entry = { ...body, ts, amount, pay, id, createdAt: ex?.createdAt || now, updatedAt: now, deleted: false };
+      return { plan: { ...p, ts: p.ts, status: 'done', entryId: id, confirmedAt: now, updatedAt: now }, entry };
+    });
+    if (r) { this.sync.markAll([id]); this.sync.markPlans([id]); }
+    return r || false;
+  }
+  // すでに入力した実績と紐付ける(新しい実績は作らない)
+  async linkPlan(id, entryId) {
+    const now = Date.now();
+    const r = await this.b.planTx(id, p => p.status !== 'plan' ? null : { plan: { ...p, status: 'done', entryId, confirmedAt: now, updatedAt: now } });
+    if (r) this.sync.markPlans([id]);
+    return r || false;
+  }
+  // 確定の取り消し: 予定に戻し、確定で作った実績は削除の印(紐付けだけなら実績はそのまま)
+  async undoConfirm(id) {
+    const now = Date.now();
+    const r = await this.b.planTx(id, (p, ex) => p.status !== 'done' ? null :
+      { plan: { ...p, status: 'plan', entryId: undefined, undoneAt: now, updatedAt: now }, entry: p.entryId === id && ex ? { ...ex, deleted: true, updatedAt: now } : null });
+    if (r) { if (r.entry) this.sync.markAll([id]); this.sync.markPlans([id]); }
+    return r || false;
+  }
   getSettings() { return this.b.getSettings(); }
   async saveSettings(s) {
     s.updatedAt = Date.now();
@@ -225,7 +369,9 @@ export class Store {
   }
   async exportAll() {
     return { app: 'kakeibo', version: 1, exportedAt: new Date().toISOString(),
-      settings: await this.b.getSettings(), entries: await this.b.allEntries() };
+      settings: await this.b.getSettings(), entries: await this.b.allEntries(),
+      // 予定は entries とは別の配列。旧版の読み込みは entries しか見ないので、予定を実績として読まない
+      plans: await this.b.allPlans() };
   }
   // 同じ id は updatedAt が新しい方を残す
   async importAll(data) {
@@ -235,6 +381,16 @@ export class Store {
     for (const e of todo) await this.b.putEntry(e);
     this.sync.mark(todo.map(e => e.id));
     if (data.settings) await this.saveSettings(data.settings);
+    let np = 0;
+    if (Array.isArray(data.plans)) {
+      const mine = new Map((await this.b.allPlans()).map(p => [p.id, p]));
+      for (const p of data.plans) {
+        if (!p?.id) continue;
+        const m = mergePlan(mine.get(p.id), p);
+        if (m.keep !== mine.get(p.id)) { await this.b.putPlan(m.keep); this.sync.markPlans([p.id]); np++; }
+      }
+    }
+    this.lastImportPlans = np;
     return todo.length;
   }
 }
