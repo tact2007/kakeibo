@@ -386,9 +386,36 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Enter' && !$('a-next').disabled) goPay();
 });
 $('a-back').onclick = () => show('home');
-const DAYS = ['今日', '昨日', 'おととい'];
-function renderDay() { $('a-day').textContent = DAYS[draft.dayOffset]; $('a-day').classList.toggle('past', draft.dayOffset > 0); }
-$('a-day').onclick = () => { draft.dayOffset = (draft.dayOffset + 1) % DAYS.length; renderDay(); };
+// 記録する日: 押すたびに 今日 → 昨日 → 以前(カレンダーで選ぶ)。以前の日を選んだ後に押すと今日に戻る
+const dayLabel = n => { if (n === 0) return '今日'; if (n === 1) return '昨日'; const d = new Date(); d.setDate(d.getDate() - n); return `${d.getMonth() + 1}/${d.getDate()}`; };
+function renderDay() { $('a-day').textContent = dayLabel(draft.dayOffset); $('a-day').classList.toggle('past', draft.dayOffset > 0); }
+$('a-day').onclick = () => {
+  if (draft.dayOffset === 0) { draft.dayOffset = 1; renderDay(); }
+  else if (draft.dayOffset === 1) openDayPick();
+  else { draft.dayOffset = 0; renderDay(); }
+};
+let pickRef = null;
+function openDayPick() {
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  if (!pickRef) { pickRef = new Date(t0); pickRef.setDate(1); }
+  const y = pickRef.getFullYear(), m = pickRef.getMonth(), first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+  const sel = new Date(t0); sel.setDate(sel.getDate() - draft.dayOffset);
+  const sh = $('sheet');
+  sh.innerHTML = `<div class="in dpick"><h4>いつの記録？</h4>
+    <div class="picks"><button data-off="0" class="${draft.dayOffset === 0 ? 'on' : ''}">今日</button><button data-off="1" class="${draft.dayOffset === 1 ? 'on' : ''}">昨日</button></div>
+    <div class="cal-h"><button class="ghost" data-pm="-1" aria-label="前の月">‹</button><b>${y}年${m + 1}月</b><button class="ghost" data-pm="1" aria-label="次の月" ${y === t0.getFullYear() && m === t0.getMonth() ? 'disabled' : ''}>›</button></div>
+    <div class="cal-g">${[...'日月火水木金土'].map((w, i) => `<span class="cal-w${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</span>`).join('')}${'<span></span>'.repeat(first)}${[...Array(days)].map((_, i) => {
+      const d = new Date(y, m, i + 1), off = Math.round((t0 - d) / 86400000);
+      return `<button class="cal-d${d.getTime() === sel.getTime() ? ' on' : ''}${off === 0 ? ' today' : ''}" data-off="${off}" ${off < 0 ? 'disabled' : ''} aria-label="${m + 1}月${i + 1}日"><b>${i + 1}</b></button>`; }).join('')}</div>
+    <button class="sub" id="dp-close">閉じる</button></div>`;
+  sh.hidden = false;
+  sh.onclick = e => {
+    if (e.target === sh || e.target.id === 'dp-close') { sh.hidden = true; return; }
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.pm) { pickRef.setMonth(pickRef.getMonth() + +b.dataset.pm); openDayPick(); return; }
+    if (b.dataset.off !== undefined) { draft.dayOffset = +b.dataset.off; renderDay(); sh.hidden = true; pickRef = null; }
+  };
+}
 $('a-next').onclick = goPay;
 
 // ---- 3. 支払い方法 ----

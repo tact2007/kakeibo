@@ -396,3 +396,8 @@ body.nohd main{margin-top:calc(var(--safe-t) + 10px)}
 .mbud.one.x b{color:var(--bad)}
 .mbud.one small{flex-basis:100%;text-align:right;font-size:12px;font-weight:500}
 #r-sel h3{margin-top:18px}
+/* 記録する日のカレンダー */
+.dpick .picks{margin-bottom:8px}
+.dpick .cal-d:disabled{opacity:.25}
+.dpick .cal-d{height:44px}
+#a-day{min-width:64px}
