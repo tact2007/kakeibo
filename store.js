@@ -80,8 +80,15 @@ class Sync {
   async init() {
     if (!this.configured) return;
     this.sb = globalThis.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
-    try { this.user = (await this.sb.auth.getSession()).data.session?.user || null; } catch {}
-    this.sb.auth.onAuthStateChange((_, session) => { this.user = session?.user || null; this.onStatus?.(); });
+    // 起動を待たせない: ログイン済みかは端末に残っている情報で判断する。
+    // getSession() はログインの期限が切れているとネットで更新を試み、圏外だと約25秒、電波が弱いと終わらないため、待たずに裏で行う
+    try { this.user = JSON.parse(localStorage.getItem(this.sb.auth.storageKey) || 'null')?.user || null; } catch {}
+    this.sb.auth.getSession().then(r => { if (r.data.session?.user) { this.user = r.data.session.user; this.onStatus?.(); } }).catch(() => {});
+    // 圏外でログインの更新に失敗しただけ(セッションが空で届く)ではログアウト扱いにしない。ログアウトは SIGNED_OUT のときだけ
+    this.sb.auth.onAuthStateChange((ev, session) => {
+      if (session?.user) this.user = session.user; else if (ev === 'SIGNED_OUT') this.user = null;
+      this.onStatus?.();
+    });
   }
   get outbox() { return ls.get('kb.outbox', []); }
   mark(ids) { this.markAll(ids); this.flush(); }

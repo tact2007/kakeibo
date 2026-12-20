@@ -1,11 +1,11 @@
 :root{
   color-scheme:dark;
   --bg:#0f1115;--card:#181b22;--key:#232733;--keyp:#343a4a;--ink:#f4f5f7;--mute:#9aa3b2;--line:#2a2f3a;
-  --acc:#ffb020;--ok:#35c27a;--warn:#ffc53d;--bad:#ff4d4f;
+  --acc:#ffb020;--acc-t:#ffb020;--ok:#35c27a;--warn:#ffc53d;--bad:#ff4d4f;
   --safe-t:env(safe-area-inset-top);--safe-b:env(safe-area-inset-bottom);
 }
 @media (prefers-color-scheme:light){
-  :root{color-scheme:light;--bg:#f3f4f6;--card:#fff;--key:#fff;--keyp:#dfe3ea;--ink:#111318;--mute:#5d6573;--line:#e3e6eb;--warn:#d99a00;--bad:#e5302f}
+  :root{color-scheme:light;--bg:#f3f4f6;--card:#fff;--key:#fff;--keyp:#dfe3ea;--ink:#111318;--mute:#5d6573;--line:#e3e6eb;--warn:#d99a00;--bad:#e5302f;--acc-t:#8a5600}
 }
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
@@ -80,7 +80,7 @@ main{flex:1;position:relative;overflow:hidden}
 /* タブ */
 #tabs{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);background:var(--bg);padding-bottom:var(--safe-b)}
 #tabs button{height:56px;font-size:15px;font-weight:700;color:var(--mute)}
-#tabs button.on{color:var(--acc)}
+#tabs button.on{color:var(--acc-t)}
 
 /* 振り返り */
 .month{display:grid;grid-template-columns:48px 1fr 48px;align-items:center}
@@ -153,7 +153,7 @@ h3 small{font-weight:400}
 
 .icbal{text-align:center;color:var(--mute);font-size:15px;padding:10px 0 0}
 .icbal b{color:var(--ink);font-size:18px}.icbal b.neg{color:var(--bad)}
-.ent b.off{color:var(--mute);text-decoration:line-through;text-decoration-thickness:1px}
+.ent b.off{color:var(--mute);font-weight:600}
 .mini{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);flex:none}
 .mini .sw{width:44px;height:28px}.mini .sw::after{width:22px;height:22px}.mini .sw:checked::after{left:19px}
 
@@ -212,7 +212,7 @@ body.arrange .drag{animation:none!important;transform:scale(1.06);opacity:.85;z-
 .m-pick{display:block;width:100%;min-height:48px;text-align:center;font-size:19px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .m-pick::after{content:" ▾";font-size:14px;color:var(--mute)}
 .m-pick[aria-expanded=true]::after{content:" ▴"}
-.m-now{display:block;margin:6px auto 0;height:34px;padding:0 16px;border-radius:99px;background:var(--key);color:var(--acc);font-weight:800;font-size:14px}
+.m-now{display:block;margin:6px auto 0;height:34px;padding:0 16px;border-radius:99px;background:var(--key);color:var(--acc-t);font-weight:800;font-size:14px}
 .m-now[hidden]{display:none}
 .xdel{display:none;position:absolute;top:-8px;left:-8px;width:30px;height:30px;border-radius:50%;background:#6b7280;color:#fff;font-size:22px;font-weight:900;line-height:28px;text-align:center;z-index:2;box-shadow:0 1px 4px #0006}
 body.arrange .xdel{display:block}
@@ -276,7 +276,7 @@ details.grp>summary small{margin-left:auto;max-width:45%;text-align:right;font-s
 .cal-d{height:46px;padding:0;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-variant-numeric:tabular-nums}
 .cal-d b{font-size:15px;font-weight:600}
 .cal-d small{font-size:10px;color:var(--mute);height:13px;line-height:13px;max-width:100%;overflow:hidden}
-.cal-d.today b{color:var(--acc);font-weight:800}
+.cal-d.today b{color:var(--acc-t);font-weight:800}
 .cal-d.on{background:var(--acc)}.cal-d.on b,.cal-d.on small{color:#111}
 .cal-d:active{background:var(--keyp)}
 .cal .sub{margin-top:8px;height:42px;line-height:42px;background:var(--bg)}
@@ -285,7 +285,7 @@ details.grp>summary small{margin-left:auto;max-width:45%;text-align:right;font-s
 .dc-l{flex:1;min-width:0}
 .dc-l b{display:block;font-size:26px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
 .dc-l small{font-size:13px;color:var(--mute)}
-.dc-go{flex:none;height:44px;padding:0 14px;border-radius:12px;background:var(--bg);color:var(--acc);font-weight:700;font-size:14px}
+.dc-go{flex:none;height:44px;padding:0 14px;border-radius:12px;background:var(--bg);color:var(--acc-t);font-weight:700;font-size:14px}
 #r-mh{margin-top:16px}
 /* 使った額の推移(低めの棒グラフ。日ごと/月ごとを切り替え) */
 .chart{margin-top:10px;padding:10px 14px 8px}
@@ -317,9 +317,89 @@ details.grp>summary small{margin-left:auto;max-width:45%;text-align:right;font-s
 #r-day .sub{margin-top:16px}
 
 /* 日の詳細の戻る(左上) */
-.back{align-self:flex-start;height:44px;padding:0 12px 0 4px;margin:-4px 0 0 -4px;font-size:16px;font-weight:700;color:var(--acc);text-align:left}
+.back{align-self:flex-start;height:44px;padding:0 12px 0 4px;margin:-4px 0 0 -4px;font-size:16px;font-weight:700;color:var(--acc-t);text-align:left}
 /* 振り返りの数え方(使用金額 / 実際の支出) */
 .bseg{display:grid;grid-template-columns:1fr 1fr;gap:3px;background:var(--key);border-radius:12px;padding:3px;margin-top:8px}
 .bseg button{height:38px;padding:0;border-radius:9px;font-size:15px;font-weight:700;color:var(--mute)}
 .bseg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px #0003}
 .bnote{font-size:12px;margin:6px 4px 0}
+
+/* ===== 1.12.0 ===== */
+/* 選んだタブは濃い文字＋黄色の下線(明るい背景でも読める) */
+#tabs button.on{color:var(--ink);box-shadow:inset 0 -3px 0 var(--acc)}
+/* 振り返りでは上の金額ヘッダを出さない */
+body.nohd header{display:none}
+body.nohd main{margin-top:calc(var(--safe-t) + 10px)}
+/* 保存先の表示はふだん控えめに */
+.sync.q{color:var(--mute);font-weight:500;font-size:12px;opacity:.8}
+/* 数え方の切り替え(名前の下に短い説明) */
+#r-head .bseg{margin-top:6px}
+#r-head .bseg button{height:auto;min-height:50px;padding:5px 4px;line-height:1.25;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#r-head .bseg button small{font-size:10.5px;font-weight:500;color:var(--mute);margin-top:2px}
+.mtot{display:flex;align-items:baseline;gap:10px;margin:14px 4px 0}
+.mtot span{font-size:14px;color:var(--mute);font-weight:700}
+.mtot b{font-size:32px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.mtot small{margin-left:auto;font-size:13px;color:var(--mute)}
+.mbud{margin:8px 4px 0}
+.mbud .bl{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;color:var(--mute);font-weight:700}
+.mbud .bl b{font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums}
+.mbud.x .bl b{color:var(--bad)}
+.mbud em{font-style:normal;font-size:11px;font-weight:700;padding:1px 6px;border-radius:99px;background:var(--key);color:var(--mute);margin-left:4px}
+.mbud .meter{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:5px 0 3px}
+.mbud .meter i{display:block;height:100%;background:var(--ok)}
+.mbud .meter.w i{background:var(--warn)}.mbud .meter.x i{background:var(--bad)}
+.mbud .bm{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+/* グラフ: 全体で指を受ける。縦スクロールはそのまま */
+.cpick{touch-action:pan-y;padding-top:6px;margin-top:-6px;cursor:pointer}
+.cpick .cb{pointer-events:none}
+/* 選んだ日の明細 */
+.selh{display:flex;justify-content:space-between;align-items:baseline;margin:18px 4px 8px;font-weight:800;font-size:16px}
+.selh b{font-size:20px;font-variant-numeric:tabular-nums}
+.empty.sm{padding:14px 0;font-size:14px}
+#sel-all{margin-top:4px}
+.ent em.out{font-style:normal;font-size:11px;font-weight:700;padding:1px 6px;border-radius:99px;background:var(--key);color:var(--mute);margin-left:6px;vertical-align:1px}
+.r .am small{font-size:13px;color:var(--mute);font-weight:600}
+/* 支払い方法の並び替え */
+.mvs{display:flex;flex:none;gap:2px}
+.mv{width:34px;height:40px;border-radius:10px;background:var(--key);font-weight:800;color:var(--mute)}
+.mv:disabled{opacity:.25}
+/* 縦に長い画面ではテンキーを下に寄せる(親指に近く)。短い画面は今まで通り */
+@media (min-height:760px){#v-amount .val{margin-top:auto}}
+/* 振り返り・設定は縦に流す(中身が多いときに要素が縮んで潰れないように) */
+.scroll-y>*{flex-shrink:0}
+
+/* 1.13.0 */
+/* 明細: 日ごとに1枚にまとめ、取引の間は細い線 */
+.elist{background:var(--card);border-radius:14px;overflow:hidden;margin-bottom:6px}
+.elist .ent{background:none;border-radius:0;margin:0;border-top:1px solid var(--line)}
+.elist .ent:first-child{border-top:0}
+/* カテゴリ予算: 超過額とゲージだけ赤 */
+.r .meta .xv{color:var(--bad);font-weight:700}
+/* 開閉の説明は開いてから */
+.dnote{margin:0 0 4px}
+/* 支払い方法の行: 1段目 ↑↓と名前、2段目 残高と削除。矢印は 44×44 */
+.row.pmrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 8px;padding:6px 0}
+.pmrow .mvs{grid-row:1/3;align-self:center}
+.pmrow .nm{grid-column:2/4}
+.pmrow .mini{grid-column:2;justify-self:start}
+.pmrow .del{grid-column:3;justify-self:end;width:44px;height:44px}
+.mv{width:44px;height:44px}
+/* 修正シート: キャンセルと保存を並べ、削除は離して下に */
+.acts .cn{background:var(--key)}
+.rmx{display:block;width:100%;height:48px;margin-top:22px;border-radius:14px;background:none;color:var(--bad);font-weight:700;border:1px solid var(--line)}
+/* お知らせは2行まで(取り消しは残す) */
+#toast span{font-size:15px;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.mtot{flex-wrap:wrap;row-gap:0}.mtot span,.mtot small{white-space:nowrap}
+/* 日ごとのときの月予算は1行 */
+.mbud.one{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;font-size:14px;color:var(--mute);font-weight:700}
+.mbud.one b{margin-left:auto;font-size:17px;color:var(--ink);font-variant-numeric:tabular-nums}
+.mbud.one.x b{color:var(--bad)}
+.mbud.one small{flex-basis:100%;text-align:right;font-size:12px;font-weight:500}
+#r-sel h3{margin-top:18px}
+/* 記録する日のカレンダー */
+.dpick .picks{margin-bottom:8px}
+.dpick .cal-d:disabled{opacity:.25}
+.dpick .cal-d{height:44px}
+#a-day{min-width:64px}
+.dpick h4 small{font-weight:500}
+.pmhint{margin:0 0 4px}
