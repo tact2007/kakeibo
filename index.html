@@ -67,6 +67,7 @@
 
   <!-- 振り返り -->
   <section id="v-review" class="view scroll-y">
+    <button class="back" id="d-back" hidden>‹ 振り返りに戻る</button>
     <div class="month">
       <button class="ghost" id="m-prev" aria-label="前の日">‹</button>
       <button class="m-pick" id="m-title" aria-expanded="false" aria-controls="cal" aria-label="日付を選ぶ"></button>
@@ -74,6 +75,7 @@
     </div>
     <div id="cal" class="cal card" hidden></div>
     <button class="m-now" id="m-now" hidden>今日に戻る</button>
+    <div id="r-basis"></div>
     <div id="r-main">
     <div id="r-today" class="card dcard"></div>
     <div id="r-alert"></div>
