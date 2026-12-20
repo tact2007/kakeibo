@@ -78,9 +78,18 @@ const POINT = { id: 'point', name: 'ポイント獲得', color: '#ffd84d' };
 const payOf = id => S.payments.find(p => p.id === id) || (id === 'bank' ? BANK : { id, name: '(削除済み)' });
 const visibleCats = () => S.categories.filter(c => !c.hidden && !c.deleted);   // deleted: 設定で削除(過去の記録の名前を残すため消さずに印だけ)
 
+// ---- 予定(試作2のみ)。今日より先の日付で入れた記録は plan:true の「予定」。
+// 予定は実績(合計・予算・残高・今日の額)には入れず、別に「予定を含む見通し」として出す。
+// 日付が来ても自動で実績にはしない。本人が「支払い済みにする」で確定する(同じ1件に1回だけ)。
+const isPlan = e => !!e.plan;
+const actual = es => es.filter(e => !e.plan);
+const listActual = async (a, b) => actual(await store.listEntries(a, b));
+const listPlans = async (a = 0, b = Number.MAX_SAFE_INTEGER) => (await store.listEntries(a, b)).filter(isPlan).sort((x, y) => x.ts - y.ts);
+const planState = e => { const d = day0(e.ts), t = day0(Date.now()); return d > t ? 'plan' : d === t ? 'today' : 'late'; };
+const PLAN_LABEL = { plan: '予定', today: '本日予定', late: '未確認' };
 async function loadThisMonth() {
   const [a, b] = monthRange(new Date());
-  return store.listEntries(a, b);
+  return listActual(a, b);
 }
 // エントリの種別 kind:
 //   'charge'  交通系ICへのチャージ。ここで支出に数える(pay はチャージ代の払い方、to はチャージ先)
@@ -111,7 +120,7 @@ const counted = e => {
   return isWallet(e.pay) ? 0 : e.amount;
 };
 const balances = async () => {
-  const all = await store.listEntries(0, Number.MAX_SAFE_INTEGER);
+  const all = await listActual(0, Number.MAX_SAFE_INTEGER);
   return Object.fromEntries(wallets().map(w => [w.id, (S.walletStart?.[w.id] || 0) + walletNet(all, w.id)]));
 };
 function totals(entries) {
@@ -184,7 +193,7 @@ function syncBadge() {
   if (st === 'error') return `<button id="sync" class="sync x">未送信 ${store.pending}件 ・ 押して送り直す</button>`;
   if (st === 'sending' && store.pending) return `<span class="sync q">送信中 ${store.pending}件</span>`;
   if (st === 'ok') return `<span class="sync q">同期済み</span>`;
-  return `<span class="sync q">端末に保存${st === 'off' ? '（試作2・公開版とは別）' : ''}</span>`;
+  return `<span class="sync q">端末に保存（試作2・公開版とは別）</span>`;
 }
 $('sum').addEventListener('click', e => {
   if (e.target.id !== 'sync') return;
@@ -246,8 +255,13 @@ async function renderHome() {
   $('cats').style.gridTemplateRows = rows.map(w => `minmax(0,${w}fr)`).join(' ');
   $('cats').dataset.dense = weight <= 3.5 && cols === 2 ? '0' : weight <= 4.5 && cols === 2 ? '1' : '2';
   const bal = await balances();
+  const due = (await listPlans(0, day0(Date.now()) + 86400000));
+  const nToday = due.filter(e => planState(e) === 'today').length, nLate = due.length - nToday;
+  $('plan-bar').hidden = !due.length;
+  $('plan-bar').innerHTML = [nToday ? `本日予定 ${nToday}件 ${yen(due.filter(e => planState(e) === 'today').reduce((x, e) => x + e.amount, 0))}` : '', nLate ? `未確認 ${nLate}件` : ''].filter(Boolean).join(' ・ ') + ' ›';
   $('icbal').innerHTML = wallets().map(w => `${esc(w.name)} <b class="${bal[w.id] < 0 ? 'neg' : ''}">${yen(bal[w.id])}</b>`).join(' ・ ');
 }
+$('plan-bar').onclick = () => { setDay(Date.now()); chartMode = 'day'; rView = false; show('review'); setTimeout(() => $('r-plans')?.scrollIntoView({ block: 'center' }), 300); };
 $('v-home').addEventListener('click', e => {
   const b = e.target.closest('.cat'); if (!b || arranging || Date.now() < noClickUntil) return;
   startEntry(b.dataset.id);
@@ -386,7 +400,8 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Enter' && !$('a-next').disabled) goPay();
 });
 $('a-back').onclick = () => show('home');
-// 記録する日: 押すたびに 今日 → 昨日 → 以前(カレンダーで選ぶ。未来の予定も入れられる)。カレンダーで選んだ後に押すと今日に戻る
+// 記録する日: 押すたびに 今日 → 昨日 → 以前(カレンダーで選ぶ。先の日付は「予定」として登録)。カレンダーで選んだ後に押すと今日に戻る
+const dayDate = n => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getMonth() + 1}/${d.getDate()}`; };
 const dayLabel = n => { if (n === 0) return '今日'; if (n === 1) return '昨日'; const d = new Date(); d.setDate(d.getDate() - n); return `${d.getMonth() + 1}/${d.getDate()}`; };
 function renderDay() { $('a-day').textContent = dayLabel(draft.dayOffset); $('a-day').classList.toggle('past', draft.dayOffset !== 0); }
 $('a-day').onclick = () => {
@@ -401,7 +416,7 @@ function openDayPick() {
   const y = pickRef.getFullYear(), m = pickRef.getMonth(), first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
   const sel = new Date(t0); sel.setDate(sel.getDate() - draft.dayOffset);
   const sh = $('sheet');
-  sh.innerHTML = `<div class="in dpick"><h4>いつの記録？ <small>先の日付は予定として記録</small></h4>
+  sh.innerHTML = `<div class="in dpick"><h4>いつの記録？ <small>先の日付は予定として登録</small></h4>
     <div class="picks"><button data-off="0" class="${draft.dayOffset === 0 ? 'on' : ''}">今日</button><button data-off="1" class="${draft.dayOffset === 1 ? 'on' : ''}">昨日</button></div>
     <div class="cal-h"><button class="ghost" data-pm="-1" aria-label="前の月">‹</button><b>${y}年${m + 1}月</b><button class="ghost" data-pm="1" aria-label="次の月">›</button></div>
     <div class="cal-g">${[...'日月火水木金土'].map((w, i) => `<span class="cal-w${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</span>`).join('')}${'<span></span>'.repeat(first)}${[...Array(days)].map((_, i) => {
@@ -421,7 +436,7 @@ $('a-next').onclick = goPay;
 // ---- 3. 支払い方法 ----
 function goPay() {
   const c = catOf(draft.cat);
-  $('p-sum').textContent = `${c.name}  ${yen(+draft.digits)}`;
+  $('p-sum').textContent = `${draft.dayOffset ? dayDate(draft.dayOffset) + (draft.dayOffset < 0 ? ' 予定・' : ' ') : ''}${c.name}  ${yen(+draft.digits)}`;
   $('p-sum').style.setProperty('--c', c.color);
   const last = S.lastPay[draft.cat];
   // チャージは、チャージ代を何で払ったかを選ぶ(交通系IC自身は出さない)
@@ -431,7 +446,8 @@ function goPay() {
   if (draft.charge && !wallets().some(w => w.id === draft.to)) draft.to = wallets().some(w => w.id === S.lastChargeTo) ? S.lastChargeTo : wallets()[0]?.id || 'ic';
   $('to-box').hidden = !draft.charge || wallets().length < 2;
   $('to-box').innerHTML = wallets().map(w => `<button data-to="${esc(w.id)}" class="${w.id === draft.to ? 'on' : ''}">${esc(w.name)}</button>`).join('');
-  $('ask').textContent = draft.charge ? `${payOf(draft.to).name}へのチャージを何で払った？` : '何で払った？';
+  const fut = draft.dayOffset < 0;
+  $('ask').textContent = draft.charge ? `${payOf(draft.to).name}へのチャージを何で払${fut ? 'う予定' : 'った'}？` : fut ? '何で払う予定？' : '何で払った？';
   $('pays').innerHTML = (draft.charge ? S.payments.filter(p => !p.transit) : S.payments).map(p =>
     `<button class="pay${p.id === last ? ' last' : ''}" data-id="${esc(p.id)}">${esc(p.name)}${p.id === last ? '<small>前回</small>' : ''}</button>`).join('');
   show('pay');
@@ -446,6 +462,9 @@ $('pays').addEventListener('click', async e => {
   try { await savePay(b); } finally { busy = false; }
 });
 async function savePay(b) {
+  const plan = draft.dayOffset < 0;
+  const dPre = draft.dayOffset ? dayDate(draft.dayOffset) + ' ' : '';   // 今日以外は通知にも日付を出す
+  const c0 = catOf(draft.cat);
   const now = new Date();
   if (draft.dayOffset) now.setDate(now.getDate() - draft.dayOffset);
   const pay = b.dataset.id;
@@ -456,22 +475,29 @@ async function savePay(b) {
     cat: draft.cat,
     ...(draft.geo ? { geo: draft.geo } : {}),
     ...(memo ? { memo } : {}),
+    ...(plan ? { plan: true } : {}),
   }));
   if (!entry) return;
   S.lastPay[draft.cat] = b.dataset.id; if (draft.charge) S.lastChargeTo = draft.to; saveS();
   await renderHome();
   show('home');
+  if (plan) {   // 予定は実績に入れないので、予算の警告は出さない
+    toast(`${dayDate(draft.dayOffset)}の予定を登録（${memo || c0.name} ${yen(entry.amount)}）`, false, async () => { await saving(store.deleteEntry(entry)); renderHome(); });
+    return;
+  }
   // 予算チェック
   const t = totals(monthEntriesNow), c = catOf(entry.cat);
   const cb = S.budgets[entry.cat], tb = S.budgets.total;
-  let msg = `${memo || c.name} ${yen(entry.amount)} を記録`, bad = false;
-  if (kind === 'charge') msg = `${payOf(entry.to).name}に ${yen(entry.amount)} チャージ ・ 残高 ${yen((await balances())[entry.to] ?? 0)}`;
-  else if (isWallet(pay)) msg = `${c.name} ${yen(entry.amount)} を記録 ・ ${payOf(pay).name}残高 ${yen((await balances())[pay])}`;
+  let msg = `${dPre}${memo || c.name} ${yen(entry.amount)} を記録`, bad = false;
+  if (kind === 'charge') msg = `${dPre}${payOf(entry.to).name}に ${yen(entry.amount)} チャージ ・ 残高 ${yen((await balances())[entry.to] ?? 0)}`;
+  else if (isWallet(pay)) msg = `${dPre}${c.name} ${yen(entry.amount)} を記録 ・ ${payOf(pay).name}残高 ${yen((await balances())[pay])}`;
   if (entry.ts >= monthRange(new Date())[0]) {
     if (cb && t.byCat[entry.cat] > cb) { msg += `。${c.name}が予算オーバー（+${yen(t.byCat[entry.cat] - cb)}）`; bad = true; }
     else if (tb && !isWallet(pay) && t.all > tb) { msg += `。今月の予算オーバー（+${yen(t.all - tb)}）`; bad = true; }
   }
-  toast(msg, bad, async () => { await saving(store.deleteEntry(entry)); renderHome(); });
+  const dup = (await listPlans(0, day0(Date.now()) + 86400000)).find(x => x.cat === entry.cat && x.amount === entry.amount);
+  if (dup) msg += `。${dayDate(Math.round((day0(Date.now()) - day0(dup.ts)) / 86400000))}の予定と同じかもしれません`;
+  toast(msg, bad, async () => { await saving(store.deleteEntry(entry)); renderHome(); }, dup ? { label: '予定を見る', fn: () => openPlan(dup) } : null);
 }
 
 // 保存の失敗(圏外など)を知らせる
@@ -481,11 +507,12 @@ async function saving(p) {
 
 // ---- トースト(取り消し付き) ----
 let toastT;
-function toast(msg, bad, undo) {
+function toast(msg, bad, undo, act) {
   const el = $('toast');
   el.className = 'on' + (bad ? ' x' : '');
-  el.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button>取り消す</button>' : ''}`;
-  if (undo) el.querySelector('button').onclick = async () => { el.className = ''; await undo(); toast('取り消しました'); };
+  el.innerHTML = `<span>${esc(msg)}</span>${act ? `<button class="act">${esc(act.label)}</button>` : ''}${undo ? '<button class="und">取り消す</button>' : ''}`;
+  if (undo) el.querySelector('.und').onclick = async () => { el.className = ''; await undo(); toast('取り消しました'); };
+  if (act) el.querySelector('.act').onclick = () => { el.className = ''; act.fn(); };
   clearTimeout(toastT); toastT = setTimeout(() => el.className = '', bad ? 6000 : 4000);
 }
 
@@ -493,7 +520,7 @@ function toast(msg, bad, undo) {
 // 数え方(表示の切り替え)。初期は「買い物額」
 //   use    買い物額: 買い物に使った額。PASMO・PayPay の残高払いを含み、チャージは数えない
 //   spend  支出額: お金が出ていった額。チャージした時に数え、残高払いは数えない(入力画面の「今月」と同じ)
-// 試作2: 月の合計・グラフ・カレンダー・カテゴリ別・割合・明細の合計は、どれも同じ rc() で数える(内訳の合計 = 月の合計)。
+// 月の合計・グラフ・カレンダー・カテゴリ別・割合・明細の合計は、どれも同じ rc() で数える(内訳の合計 = 月の合計)。
 //   月予算は数え方を切り替えても変えず、支出額(チャージ時に計上)で判定する。
 //   カテゴリ予算は、残高払いも含めた買い物額で判定する(予算欄を分けて表示)。
 let rBasis = (() => { try { return localStorage.getItem('kbp2.rBasis') || 'use'; } catch { return 'use'; } })();
@@ -535,13 +562,14 @@ $('m-title').onclick = () => { if ($('cal').hidden) { calRef = new Date(new Date
 async function renderCal() {
   const y = calRef.getFullYear(), m = calRef.getMonth(), [a, b] = monthRange(calRef);
   const sums = {};
-  for (const e of await store.listEntries(a, b)) { const d = new Date(e.ts).getDate(); sums[d] = (sums[d] || 0) + rc(e); }
+  const pl = {};
+  for (const e of await store.listEntries(a, b)) { const d = new Date(e.ts).getDate(); if (isPlan(e)) pl[d] = (pl[d] || 0) + e.amount; else sums[d] = (sums[d] || 0) + rc(e); }
   const first = new Date(y, m, 1).getDay(), days = lastDay(y, m), today = day0(Date.now());
   const short = v => Math.abs(v) >= 10000 ? (v / 10000).toFixed(Math.abs(v) >= 100000 ? 0 : 1) + '万' : v.toLocaleString('ja-JP');
   $('cal').innerHTML = `<div class="cal-h"><button class="ghost" data-cm="-1" aria-label="前の月">‹</button><b>${y}年${m + 1}月</b><button class="ghost" data-cm="1" aria-label="次の月">›</button></div>
     <div class="cal-g">${[...WD].map((w, i) => `<span class="cal-w${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</span>`).join('')}${'<span></span>'.repeat(first)}${[...Array(days)].map((_, i) => {
-      const ts = new Date(y, m, i + 1).getTime(), v = sums[i + 1] || 0;
-      return `<button class="cal-d${ts === selDay && chartMode === 'day' ? ' on' : ''}${ts === today ? ' today' : ''}" data-cd="${ts}" aria-label="${m + 1}月${i + 1}日 ${yen(v)}"><b>${i + 1}</b><small>${v ? short(v) : ''}</small></button>`; }).join('')}</div>
+      const ts = new Date(y, m, i + 1).getTime(), v = sums[i + 1] || 0, p = pl[i + 1] || 0;
+      return `<button class="cal-d${ts === selDay && chartMode === 'day' ? ' on' : ''}${ts === today ? ' today' : ''}" data-cd="${ts}" aria-label="${m + 1}月${i + 1}日 ${yen(v)}${p ? ` 予定 ${yen(p)}` : ''}"><b>${i + 1}</b><small>${v ? short(v) : ''}</small>${p ? `<small class="pl">予${short(p)}</small>` : ''}</button>`; }).join('')}</div>
     <button class="sub" data-ct="1">今日</button>`;
 }
 $('cal').addEventListener('click', e => {
@@ -554,7 +582,9 @@ $('cal').addEventListener('click', e => {
 let selEntries = [];   // 振り返りに出している明細(選んだ日 or 月)
 async function renderReview() {
   const [a, b] = monthRange(monthRef), isMon = chartMode === 'month';
-  monthEntries = (await store.listEntries(a, b)).sort((x, y) => y.ts - x.ts);
+  const rawMonth = await store.listEntries(a, b);
+  monthEntries = actual(rawMonth).sort((x, y) => y.ts - x.ts);
+  const monthPlans = rawMonth.filter(isPlan).sort((x, y) => x.ts - y.ts);
   const sd = new Date(selDay), mo = monthRef.getMonth() + 1, today = day0(Date.now());
   $('r-main').hidden = rView; $('r-day').hidden = !rView; $('d-back').hidden = !rView;
   $('m-title').textContent = isMon ? fmtMon(monthRef) : fmtDay(selDay);
@@ -574,21 +604,28 @@ async function renderReview() {
   // 1) 数え方・選んだ範囲の合計・月予算(支出額で固定。日ごとのときは1行だけ)
   let bud = '';
   if (tb && !isMon) {
-    const left = tb - t.all, lv = level(t.all, tb), dl = days - now.getDate() + 1;
-    bud = `<div class="mbud one ${lv}"><span>${mo}月の予算の残り${rBasis === 'use' ? ' <em>支出額基準</em>' : ''}</span><b>${left >= 0 ? yen(left) : yen(-left) + ' 超過'}</b>${isNow && left > 0 ? `<small>残り${dl}日で 1日 ${yen(left / dl)}</small>` : ''}</div>`;
+    const left = tb - t.all, lv = level(t.all, tb);
+    bud = `<div class="mbud one ${lv}"><span>${mo}月予算の残り（${isNow ? '現在' : '月末'}）${rBasis === 'use' ? ' <em>支出額基準</em>' : ''}</span><b>${left >= 0 ? yen(left) : yen(-left) + ' 超過'}</b></div>`;
   } else if (tb) {
     const left = tb - t.all, lv = level(t.all, tb);
     const perDay = isNow && left > 0 ? ` ・ 残り${days - now.getDate() + 1}日で 1日 ${yen(left / (days - now.getDate() + 1))}` : '';
     bud = `<div class="mbud ${lv}"><div class="bl"><span>${mo}月の予算の残り${rBasis === 'use' ? ' <em>支出額基準</em>' : ''}</span><b>${left >= 0 ? yen(left) : yen(-left) + ' 超過'}</b></div>
       ${meter(t.all, tb, lv)}<div class="bm">支出額 ${yen(t.all)} ／ 予算 ${yen(tb)}${perDay}</div></div>`;
   }
+  const pSpend = monthPlans.reduce((x, e) => x + counted(e), 0);
+  if (isMon && monthPlans.length) {
+    const pt = monthPlans.reduce((x, e) => x + e.amount, 0);
+    bud += `<div class="outlook"><b>予定 ${monthPlans.length}件 ${yen(pt)}</b> <small>（合計・予算には入れていません）</small>` +
+      (tb ? `<div>予定を含む見通し: 月予算 ${tb - t.all - pSpend >= 0 ? `残り ${yen(tb - t.all - pSpend)}` : `${yen(t.all + pSpend - tb)} 超過`}${pSpend ? '' : '（残高払いの予定は予算に影響しません）'}</div>` : '') + '</div>';
+  }
   $('r-head').innerHTML = `<div class="bseg" role="radiogroup" aria-label="数え方">${Object.entries(R_LABEL).map(([k, v]) => `<button role="radio" aria-checked="${k === rBasis}" data-rb="${k}" class="${k === rBasis ? 'on' : ''}">${v}<small>${R_NOTE[k]}</small></button>`).join('')}</div>
     <div class="mtot"><span>${selLab}の${R_LABEL[rBasis]}</span><b>${yen(tot)}</b><small>${countLab(selEntries)}</small></div>${bud}`;
 
   // 2) グラフ(日ごと / 月ごと)。グラフ全体で指に近い日を選ぶ。横になぞると選び直し、離すと確定
-  const daySum = Array(days).fill(0);
+  const daySum = Array(days).fill(0), dayPlan = Array(days).fill(0);
   for (const e of monthEntries) daySum[new Date(e.ts).getDate() - 1] += rc(e);
-  const all = await store.listEntries(0, Number.MAX_SAFE_INTEGER);
+  for (const e of monthPlans) dayPlan[new Date(e.ts).getDate() - 1] += e.amount;
+  const all = await listActual(0, Number.MAX_SAFE_INTEGER);
   const months = [...Array(6)].map((_, i) => new Date(monthRef.getFullYear(), monthRef.getMonth() - 5 + i, 1));
   const mSum = months.map(m => { const [x, y] = monthRange(m); return all.reduce((s, e) => s + (e.ts >= x && e.ts < y ? rc(e) : 0), 0); });
   const seg = `<div class="cseg" role="tablist">${[['day', '日ごと'], ['month', '月ごと']].map(([k, v]) => `<button role="tab" data-cmode="${k}" aria-selected="${chartMode === k}" class="${chartMode === k ? 'on' : ''}">${v}</button>`).join('')}</div>`;
@@ -597,10 +634,10 @@ async function renderReview() {
   if (!isMon) {
     const sel = sd.getDate(), target = useBud ? tb / days : 0, used = daySum.filter(v => v > 0).length;
     const avg = used ? daySum.reduce((x, v) => x + v, 0) / used : 0;
-    const line = target || avg, max = Math.max(...daySum, line);
+    const line = target || avg, max = Math.max(...daySum, ...dayPlan, line);
     $('r-chart').innerHTML = `${seg}<div class="ctop"><span id="c-cur"><b>${mo}月${sel}日</b> ${yen(daySum[sel - 1])}</span><span class="cl">${target ? '月初の目安' : '平均(使った日)'} ${yen(line)}</span></div>
       <div class="cpick" data-n="${days}" data-sel="${sel - 1}">
-      <div class="cbars days">${line ? `<div class="cline" style="bottom:${line / max * 100}%"></div>` : ''}${daySum.map((v, i) => `<button class="cb${i + 1 === sel ? ' sel' : ''}${line && v > line ? ' hi' : ''}" data-i="${i}" data-lab="${mo}月${i + 1}日" data-v="${yen(v)}" aria-label="${mo}月${i + 1}日 ${yen(v)}"><i style="height:${bar(v, max)}%"></i></button>`).join('')}</div>
+      <div class="cbars days">${line ? `<div class="cline" style="bottom:${line / max * 100}%"></div>` : ''}${daySum.map((v, i) => `<button class="cb${i + 1 === sel ? ' sel' : ''}${line && v > line ? ' hi' : ''}" data-i="${i}" data-lab="${mo}月${i + 1}日" data-v="${yen(v)}${dayPlan[i] ? `（予定 ${yen(dayPlan[i])}）` : ''}" aria-label="${mo}月${i + 1}日 ${yen(v)}${dayPlan[i] ? ` 予定 ${yen(dayPlan[i])}` : ''}">${dayPlan[i] ? `<s class="pl" style="height:${bar(dayPlan[i], max)}%"></s>` : ''}<i style="height:${bar(v, max)}%"></i></button>`).join('')}</div>
       <div class="cax">${[1, 10, 20, days].map(d => `<span style="left:${(d - 0.5) / days * 100}%">${d}</span>`).join('')}</div></div>`;
   } else {
     const mb = useBud ? tb : 0, max = Math.max(...mSum, mb);
@@ -615,6 +652,13 @@ async function renderReview() {
   $('r-sel').innerHTML = `<h3>${selLab}の明細 <small>タップで修正</small></h3>` +
     (selEntries.length ? entList(selEntries.slice(0, N), isMon) : `<div class="empty sm">${isMon ? 'この月' : 'この日'}の記録はありません</div>`) +
     (selEntries.length > N ? `<button class="sub" id="sel-all">すべて見る（${selEntries.length}件）›</button>` : '');
+  const selPlans = isMon ? monthPlans : monthPlans.filter(e => day0(e.ts) === selDay);
+  // 今日(今月)を見ているときは、過ぎた未確認の予定も先頭に出す
+  const lateAll = (isMon ? today >= a && today < b : selDay === today) ? await listPlans(0, today) : [];
+  const ids = new Set(selPlans.map(e => e.id));
+  const showPlans = [...lateAll.filter(e => !ids.has(e.id)), ...selPlans];
+  $('r-plans').hidden = !showPlans.length;
+  $('r-plans').innerHTML = `<h3>予定 <small>合計・予算には入りません。タップで確定・変更・取消</small></h3><div class="elist">${showPlans.map(planButton).join('')}</div>`;
 
   // 4) カテゴリ別(選んだ範囲・選んだ数え方。合計は上の合計と同じ)
   $('r-ch').innerHTML = `${selLab}のカテゴリ別`;
@@ -627,20 +671,26 @@ async function renderReview() {
   $('r-bud').innerHTML = bc.map(c => {
     const sp = t.byCat[c.id] || 0, bd = S.budgets[c.id], lv = level(sp, bd), wal = t.walletByCat[c.id] || 0;
     const parts = wal ? ` ・ 現金・カード等 ${yen(sp - wal)} ＋ 残高払い ${yen(wal)}` : '';
+    const pc = monthPlans.filter(e => e.cat === c.id && kindOf(e) === 'expense').reduce((x, e) => x + e.amount, 0);
+    const look = pc ? `<div class="meta pl">予定 ${yen(pc)} を含むと ${sp + pc > bd ? `${yen(sp + pc - bd)} 超過見込み` : `残り ${yen(bd - sp - pc)}`}</div>` : '';
     return `<div class="r" style="--c:${esc(c.color)}"><span class="dot"></span><span class="nm">${esc(c.name)}</span><span class="am">${yen(sp)}<small> ／ ${yen(bd)}</small></span>${meter(sp, bd, lv)}` +
-      `<div class="meta">${lv === 'x' ? `<span class="xv">${yen(sp - bd)} 超過</span>` : `残り ${yen(bd - sp)}`}${parts}</div></div>`;
+      `<div class="meta">${lv === 'x' ? `<span class="xv">${yen(sp - bd)} 超過</span>` : `残り ${yen(bd - sp)}`}${parts}</div>${look}</div>`;
   }).join('');
 
   // 6) くわしく: 残高・支払い方法(お金の動きなので数え方の切り替えに関係なく同じ)
-  const bal = await balances();
-  $('r-ic').innerHTML = wallets().map(w =>
+  const bal = await balances(), allPlans = await listPlans();
+  $('r-ic').innerHTML = wallets().map(w => { const pn = walletNet(allPlans, w.id); return '' +
     `<div class="r" style="--c:var(--mute)"><span class="dot"></span><span class="nm">${esc(w.name)}</span><span class="am">${yen(bal[w.id])}</span>` +
-    `<div class="meta">この月 チャージ ${yen(t.chargeBy[w.id] || 0)}（支出額に計上） ・ 支払い ${yen(t.walletUse[w.id] || 0)}（残高から引くだけ）</div></div>`).join('') ||
+    (pn ? `<div class="meta pl">予定をすべて払うと ${yen(bal[w.id] + pn)}</div>` : '') +
+    `<div class="meta">この月 チャージ ${yen(t.chargeBy[w.id] || 0)}（支出額に計上） ・ 支払い ${yen(t.walletUse[w.id] || 0)}（残高から引くだけ）</div></div>`; }).join('') ||
     '<div class="empty">設定の支払い方法で「残高」をオンにすると出ます</div>';
-  $('r-pays').innerHTML = Object.entries(t.byPay).sort((x, y) => y[1] - x[1]).map(([id, v]) =>
-    `<div class="r" style="--c:var(--mute)"><span class="dot"></span><span class="nm">${esc(payOf(id).name)}</span><span class="am">${yen(v)}</span>${meter(v, t.all)}</div>`
-  ).join('') || '<div class="empty">—</div>';
-  $('r-pays-sum').textContent = Object.keys(t.byPay).length ? `${Object.keys(t.byPay).length}種類` : '';
+  const byPay = {};   // 見ている範囲(日/月)を、選んだ数え方で。チャージは支払い元(カードなど)に数える
+  for (const e of selEntries) { const v = rc(e); if (v) byPay[e.pay] = (byPay[e.pay] || 0) + v; }
+  const pays = Object.entries(byPay).filter(([, v]) => v).sort((x, y) => y[1] - x[1]);
+  $('r-pays').innerHTML = pays.map(([id, v]) =>
+    `<div class="r" style="--c:var(--mute)"><span class="dot"></span><span class="nm">${esc(payOf(id).name)}</span><span class="am">${yen(v)}</span>${meter(Math.max(0, v), tot)}</div>`
+  ).join('') || `<div class="empty sm">${isMon ? 'この月' : 'この日'}の記録はありません</div>`;
+  $('r-pays-sum').textContent = pays.length ? `${selLab} ${pays.length}種類` : '';
   $('r-ic-sum').textContent = wallets().map(w => `${w.name} ${yen(bal[w.id])}`).join(' ・ ');
   if (rView) renderDetail();
 }
@@ -669,9 +719,61 @@ function entButton(e) {
   const nm = k === 'charge' && !isWallet(chargeTo(e)) ? `${payOf(chargeTo(e)).name}チャージ` : c.name;
   const amt = k === 'refund' ? '−' + yen(e.amount) : k === 'point' ? '+' + yen(e.amount) : yen(e.amount);
   const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
-  const out = (e.ts > Date.now() ? '<em class="out plan">予定</em>' : '') + (rc(e) ? '' : '<em class="out">集計外</em>');
+  const out = rc(e) ? '' : '<em class="out">集計外</em>';
   return `<button class="ent" data-id="${esc(e.id)}" style="--c:${esc(c.color)}"><span class="dot"></span><span>${esc(nm)}${out}<small>${hm} ・ ${esc(payOf(e.pay).name)}${tag}${e.geo ? ' ・ 📍' : ''}${e.memo ? ' ・ ' + esc(e.memo) : ''}</small></span><b class="${rc(e) ? '' : 'off'}${k === 'refund' ? ' plus' : ''}">${amt}</b></button>`;
 }
+// 予定の1行
+function planButton(e) {
+  const c = kindOf(e) === 'charge' ? CHARGE : catOf(e.cat), d = new Date(e.ts), st = planState(e);
+  const nm = kindOf(e) === 'charge' ? `${payOf(chargeTo(e)).name}へチャージ` : c.name;
+  return `<button class="ent plan ${st}" data-plan="${esc(e.id)}" style="--c:${esc(c.color)}"><span class="dot"></span><span>${esc(nm)}<em class="out plan ${st}">${PLAN_LABEL[st]}</em><small>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}） ・ ${esc(payOf(e.pay).name)}${e.memo ? ' ・ ' + esc(e.memo) : ''}</small></span><b class="off">${yen(e.amount)}</b></button>`;
+}
+// 予定のシート: 確定(支払い済みにする)・金額/支払い方法/日付の変更(延期)・取消
+let confirming = false;
+async function openPlan(p) {
+  const en = (await store.allEntries()).find(x => x.id === p.id);
+  if (!en || en.deleted || !en.plan) { toast('この予定はもうありません'); renderReview(); return; }
+  const st = planState(en), isCh = kindOf(en) === 'charge', ed = { ...en };
+  const d = new Date(en.ts), ymd = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  const sh = $('sheet');
+  sh.innerHTML = `<div class="in">
+    <h4>${PLAN_LABEL[st]} ・ ${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}） ${esc(isCh ? 'チャージ' : catOf(en.cat).name)}</h4>
+    ${st === 'plan' ? '<p class="note" style="margin:0 0 8px">予定日になると「支払い済みにする」が押せます。</p>' : `<button class="next pdone" id="p-done">支払い済みにする（${yen(en.amount)}）</button>`}
+    <h4>金額</h4><input id="p-amt" inputmode="numeric" value="${en.amount}">
+    <h4>${isCh ? 'チャージ代の払い方' : '支払い方法'}</h4><div class="picks" id="p-pay">${(isCh ? S.payments.filter(x => !x.transit) : S.payments).map(x => `<button data-id="${esc(x.id)}" class="${x.id === en.pay ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>
+    <h4>日付 <small>延期するときはここを変える</small></h4><input id="p-date" type="date" value="${ymd(d)}" style="font-size:17px">
+    <div class="acts"><button class="cn" id="p-cancel">キャンセル</button><button class="ok" id="p-ok">保存</button></div>
+    <button class="rmx" id="p-del">予定を取り消す</button></div>`;
+  sh.hidden = false;
+  sh.onclick = e => { if (e.target === sh) sh.hidden = true; };
+  $('p-pay').onclick = e => { const b = e.target.closest('button'); if (!b) return; ed.pay = b.dataset.id; $('p-pay').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); };
+  $('p-cancel').onclick = () => { sh.hidden = true; };
+  const after = () => { sh.hidden = true; renderReview(); renderHome(); };
+  $('p-ok').onclick = async () => {
+    const amt = parseInt(($('p-amt').value || '').replace(/[^\d]/g, ''), 10); if (!(amt > 0)) return $('p-amt').focus();
+    const [y, m, dd] = ($('p-date').value || ymd(d)).split('-').map(Number), nd = new Date(en.ts); nd.setFullYear(y, m - 1, dd);
+    if (!(await saving(store.updateEntry({ ...ed, amount: amt, ts: nd.getTime() })))) return;
+    after(); toast(day0(nd) !== day0(en.ts) ? `${m}/${dd}に延期しました` : '予定を変更しました');
+  };
+  $('p-del').onclick = async () => {
+    if (!(await saving(store.deleteEntry(en)))) return; after();
+    toast(`${d.getMonth() + 1}/${d.getDate()}の予定を取り消しました`, false, async () => { await saving(store.restoreEntry(en)); renderReview(); renderHome(); });
+  };
+  if ($('p-done')) $('p-done').onclick = async () => {
+    if (confirming) return; confirming = true;   // 連打で二重に確定しない
+    try {
+      const cur = (await store.allEntries()).find(x => x.id === en.id);
+      if (!cur || cur.deleted || !cur.plan) { toast('もう確定済みです'); after(); return; }
+      const amt = parseInt(($('p-amt').value || '').replace(/[^\d]/g, ''), 10) || cur.amount;
+      const ts = st === 'today' ? Date.now() : cur.ts;   // 本日予定は今の時刻、未確認は予定日のまま
+      const { plan, ...rest } = { ...cur, pay: ed.pay, amount: amt };
+      if (!(await saving(store.updateEntry({ ...rest, ts })))) return;
+      after();
+      toast(`${new Date(ts).getMonth() + 1}/${new Date(ts).getDate()} ${isCh ? 'チャージ' : catOf(cur.cat).name} ${yen(amt)} を支払い済みにしました`, false, async () => { await saving(store.updateEntry({ ...cur })); renderReview(); renderHome(); });
+    } finally { confirming = false; }
+  };
+}
+$('r-plans').addEventListener('click', e => { const b = e.target.closest('[data-plan]'); if (b) openPlan({ id: b.dataset.plan }); });
 // ---- 明細をすべて見る(選んだ日、または月)。戻るは左上 ----
 $('d-back').onclick = () => { rView = false; renderReview(); $('v-review').scrollTop = 0; };
 let dayEntries = [];
@@ -772,6 +874,8 @@ function openEdit(en) {
     const amt = parseInt(($('e-amt').value || '').replace(/[^\d]/g, ''), 10);
     if (!(amt > 0)) { $('e-amt').focus(); return; }
     const ts = $('e-ts').value ? new Date($('e-ts').value).getTime() : en.ts;
+    const eod = new Date(); eod.setHours(23, 59, 59, 999);
+    if (ts > eod.getTime() && ts !== en.ts) { toast('今日より先の日付には変えられません', true); return; }
     const upd = isCh ? { ...ed, kind: 'charge', cat: 'charge', to: chargeTo(ed) } : { ...ed, kind: kindOf(en) };
     if (!(await saving(store.updateEntry({ ...upd, amount: amt, ts, memo: $('e-memo').value.trim() })))) return;
     sh.hidden = true; renderReview(); toast('修正しました');
@@ -790,9 +894,9 @@ function renderSettings() {
     `<div class="row"><button class="more" data-cm="${i}" aria-label="${esc(c.name)}のメニュー">⋮</button><input type="color" data-ci="${i}" value="${esc(c.color)}" aria-label="色"><input class="nm" data-cn="${i}" value="${esc(c.name)}" aria-label="名前">` +
     `<input type="checkbox" class="sw" data-ch="${i}" ${c.hidden ? '' : 'checked'} aria-label="表示"></div>`).join('') +
     `<p class="note">右のスイッチで入力画面に出すかを切り替え。消しても過去の記録は残ります。</p>`;
-  $('pm-edit').innerHTML = S.payments.map((p, i) =>
+  $('pm-edit').innerHTML = `<p class="note pmhint">↑↓で並べ替え。よく使うものは下へ</p>` + S.payments.map((p, i) =>
     `<div class="row pmrow"><span class="mvs"><button class="mv" data-pu="${i}" aria-label="${esc(p.name)}を上へ" ${i ? '' : 'disabled'}>↑</button><button class="mv" data-pdn="${i}" aria-label="${esc(p.name)}を下へ" ${i < S.payments.length - 1 ? '' : 'disabled'}>↓</button></span><input class="nm" data-pn="${i}" value="${esc(p.name)}" aria-label="名前"><label class="mini"><input type="checkbox" class="sw" data-pt="${i}" ${p.transit ? 'checked' : ''} aria-label="残高のある支払い方法">残高</label><button class="del" data-pd="${i}" aria-label="削除">✕</button></div>`).join('') +
-    `<p class="note">よく使う支払い方法は ↓ で下段に移動できます(支払い画面では下ほど親指に近くなります)。</p><p class="note">「残高」をオンにした支払い方法(PASMO・PayPay など)は、チャージした時に支出に数え、払った時は残高から引くだけにします(二重に数えない)。</p>`;
+    `<p class="note">「残高」をオンにした支払い方法(PASMO・PayPay など)は、チャージした時に支出に数え、払った時は残高から引くだけにします(二重に数えない)。</p>`;
   $('s-geo').checked = !!S.geo;
   balances().then(b => {
     $('s-bal').innerHTML = wallets().map(w => `<label class="row"><span>${esc(w.name)}の今の残高</span><input data-wb="${esc(w.id)}" inputmode="numeric" value="${b[w.id]}"></label>`).join('');
@@ -811,7 +915,7 @@ $('v-set').addEventListener('change', async e => {
   else if (t.id === 's-geo') S.geo = t.checked;
   else if (d.wb) {   // 今の残高を入れると、開始残高を逆算して合わせる
     const v = parseInt(String(t.value).replace(/[^\d-]/g, ''), 10) || 0;
-    S.walletStart = { ...(S.walletStart || {}), [d.wb]: v - walletNet(await store.listEntries(0, Number.MAX_SAFE_INTEGER), d.wb) };
+    S.walletStart = { ...(S.walletStart || {}), [d.wb]: v - walletNet(await listActual(0, Number.MAX_SAFE_INTEGER), d.wb) };
     await saveS(); toast(`${payOf(d.wb).name}の残高を ${yen(v)} に合わせました`); return;
   }
   else if (d.pt) S.payments[d.pt].transit = t.checked;
