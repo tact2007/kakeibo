@@ -386,9 +386,9 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Enter' && !$('a-next').disabled) goPay();
 });
 $('a-back').onclick = () => show('home');
-// 記録する日: 押すたびに 今日 → 昨日 → 以前(カレンダーで選ぶ)。以前の日を選んだ後に押すと今日に戻る
+// 記録する日: 押すたびに 今日 → 昨日 → 以前(カレンダーで選ぶ。未来の予定も入れられる)。カレンダーで選んだ後に押すと今日に戻る
 const dayLabel = n => { if (n === 0) return '今日'; if (n === 1) return '昨日'; const d = new Date(); d.setDate(d.getDate() - n); return `${d.getMonth() + 1}/${d.getDate()}`; };
-function renderDay() { $('a-day').textContent = dayLabel(draft.dayOffset); $('a-day').classList.toggle('past', draft.dayOffset > 0); }
+function renderDay() { $('a-day').textContent = dayLabel(draft.dayOffset); $('a-day').classList.toggle('past', draft.dayOffset !== 0); }
 $('a-day').onclick = () => {
   if (draft.dayOffset === 0) { draft.dayOffset = 1; renderDay(); }
   else if (draft.dayOffset === 1) openDayPick();
@@ -401,12 +401,12 @@ function openDayPick() {
   const y = pickRef.getFullYear(), m = pickRef.getMonth(), first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
   const sel = new Date(t0); sel.setDate(sel.getDate() - draft.dayOffset);
   const sh = $('sheet');
-  sh.innerHTML = `<div class="in dpick"><h4>いつの記録？</h4>
+  sh.innerHTML = `<div class="in dpick"><h4>いつの記録？ <small>先の日付は予定として記録</small></h4>
     <div class="picks"><button data-off="0" class="${draft.dayOffset === 0 ? 'on' : ''}">今日</button><button data-off="1" class="${draft.dayOffset === 1 ? 'on' : ''}">昨日</button></div>
-    <div class="cal-h"><button class="ghost" data-pm="-1" aria-label="前の月">‹</button><b>${y}年${m + 1}月</b><button class="ghost" data-pm="1" aria-label="次の月" ${y === t0.getFullYear() && m === t0.getMonth() ? 'disabled' : ''}>›</button></div>
+    <div class="cal-h"><button class="ghost" data-pm="-1" aria-label="前の月">‹</button><b>${y}年${m + 1}月</b><button class="ghost" data-pm="1" aria-label="次の月">›</button></div>
     <div class="cal-g">${[...'日月火水木金土'].map((w, i) => `<span class="cal-w${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</span>`).join('')}${'<span></span>'.repeat(first)}${[...Array(days)].map((_, i) => {
       const d = new Date(y, m, i + 1), off = Math.round((t0 - d) / 86400000);
-      return `<button class="cal-d${d.getTime() === sel.getTime() ? ' on' : ''}${off === 0 ? ' today' : ''}" data-off="${off}" ${off < 0 ? 'disabled' : ''} aria-label="${m + 1}月${i + 1}日"><b>${i + 1}</b></button>`; }).join('')}</div>
+      return `<button class="cal-d${d.getTime() === sel.getTime() ? ' on' : ''}${off === 0 ? ' today' : ''}" data-off="${off}" aria-label="${m + 1}月${i + 1}日"><b>${i + 1}</b></button>`; }).join('')}</div>
     <button class="sub" id="dp-close">閉じる</button></div>`;
   sh.hidden = false;
   sh.onclick = e => {
@@ -669,7 +669,7 @@ function entButton(e) {
   const nm = k === 'charge' && !isWallet(chargeTo(e)) ? `${payOf(chargeTo(e)).name}チャージ` : c.name;
   const amt = k === 'refund' ? '−' + yen(e.amount) : k === 'point' ? '+' + yen(e.amount) : yen(e.amount);
   const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
-  const out = rc(e) ? '' : '<em class="out">集計外</em>';
+  const out = (e.ts > Date.now() ? '<em class="out plan">予定</em>' : '') + (rc(e) ? '' : '<em class="out">集計外</em>');
   return `<button class="ent" data-id="${esc(e.id)}" style="--c:${esc(c.color)}"><span class="dot"></span><span>${esc(nm)}${out}<small>${hm} ・ ${esc(payOf(e.pay).name)}${tag}${e.geo ? ' ・ 📍' : ''}${e.memo ? ' ・ ' + esc(e.memo) : ''}</small></span><b class="${rc(e) ? '' : 'off'}${k === 'refund' ? ' plus' : ''}">${amt}</b></button>`;
 }
 // ---- 明細をすべて見る(選んだ日、または月)。戻るは左上 ----
