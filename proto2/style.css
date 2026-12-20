@@ -401,3 +401,5 @@ body.nohd main{margin-top:calc(var(--safe-t) + 10px)}
 .dpick .cal-d:disabled{opacity:.25}
 .dpick .cal-d{height:44px}
 #a-day{min-width:64px}
+.ent em.out.plan{background:var(--acc);color:#111}
+.dpick h4 small{font-weight:500}
