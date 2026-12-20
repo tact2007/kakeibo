@@ -253,3 +253,37 @@ body.arrange #cats>.cell:nth-child(2n)>.cat{animation-delay:-.14s}
 body.arrange #cats .cat.drag{animation:none!important;opacity:.85;z-index:5;transition:none}
 #cats .cell.ph{border:2px dashed var(--line)}
 #cats .cell.over{outline:3px solid var(--acc);outline-offset:2px}
+
+/* 開閉できる項目(ひと目で見なくてよいもの)。閉じていても名前と1行の説明が見える */
+details.grp{margin-top:12px}
+details.grp>summary{list-style:none;cursor:pointer;min-height:60px;padding:8px 14px;display:flex;align-items:center;gap:10px;background:var(--card);border-radius:18px}
+details.grp>summary::-webkit-details-marker{display:none}
+details.grp[open]>summary{border-radius:18px 18px 0 0}
+details.grp>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg);margin:-4px 2px 0 0;flex:none}
+details.grp[open]>summary::after{transform:rotate(-135deg);margin-top:4px}
+details.grp>.card{border-radius:0 0 18px 18px;padding-top:4px}
+.gt{display:flex;flex-direction:column;flex:1;min-width:0}
+.gt b{font-size:16px}
+.gd{font-size:13px;color:var(--mute);line-height:1.35}
+details.grp>summary small{margin-left:auto;max-width:45%;text-align:right;font-size:13px;color:var(--mute)}
+/* 日ごと・月ごとの棒グラフ */
+.vtop{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--mute);margin-bottom:6px}
+.vbars{display:flex;align-items:flex-end;height:120px;gap:2px;border-bottom:1px solid var(--line)}
+.vb{flex:1;padding:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;min-width:0;border-radius:4px 4px 0 0}
+.vb i{display:block;background:var(--acc);opacity:.5;border-radius:4px 4px 0 0}
+.vb.today i,.vb.sel i{opacity:1}
+.vb:active{background:var(--key)}
+.vbars.months{gap:10px;height:130px}
+.vb em{font-style:normal;font-size:11px;color:var(--mute);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}
+.vb.sel em{color:var(--ink);font-weight:700}
+.vax{position:relative;height:18px;font-size:11px;color:var(--mute)}
+.vax span{position:absolute;top:3px;transform:translateX(-50%)}
+.vax.m{display:flex;gap:10px}.vax.m span{position:static;transform:none;flex:1;text-align:center}
+/* 日の詳細 */
+.dnav{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;margin:4px 0 8px}
+.dnav b{text-align:center;font-size:18px}
+.hb{padding:8px 0}
+.hb .t{display:flex;justify-content:space-between;gap:8px;font-size:15px;font-weight:700}
+.bar1{height:10px;border-radius:0 4px 4px 0;background:var(--line);margin-top:5px;overflow:hidden}
+.bar1 i{display:block;height:100%;background:var(--c);border-radius:0 4px 4px 0}
+#r-day .sub{margin-top:16px}
