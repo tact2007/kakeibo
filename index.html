@@ -24,6 +24,7 @@
   <!-- 1. カテゴリ -->
   <section id="v-home" class="view on">
     <div id="cats" class="cats"><p class="empty">読み込み中…</p></div>
+    <button id="plan-bar" class="planbar" hidden></button>
     <div id="icbal" class="icbal"></div>
     <button id="arr-done" class="arr-done" hidden>完了</button>
   </section>
@@ -79,6 +80,8 @@
     <div id="r-head"></div>
     <div id="r-chart" class="card chart"></div>
     <div id="r-sel"></div>
+    <div id="r-plans" hidden></div>
+    <div id="r-fut" hidden></div>
     <h3 id="r-ch">カテゴリ別</h3>
     <div id="r-cats" class="card rows"></div>
     <div id="r-budw"><h3 id="r-bh">カテゴリ予算 <small>買い物額基準</small></h3>
@@ -128,6 +131,13 @@
       </div>
       <button class="sub" id="sy-now" hidden>今すぐ同期</button>
       <button class="sub" id="sy-out" hidden>ログアウト</button>
+    </div>
+    </details>
+    <details class="grp" data-g="plan"><summary><span class="gt"><b>予定（試験中）</b><span class="gd">今日より先の支出を、実績とは別に予定として入れる</span></span></summary>
+    <div class="card">
+      <label class="row"><span>予定を使う（この端末）</span><input type="checkbox" id="s-plans" class="sw"></label>
+      <p class="note" id="pl-state"></p>
+      <p class="note">オンにすると、記録する日のカレンダーで今日より先の日付を選べ、「予定」として保存します。予定は今日の額・月の合計・予算・残高に入りません。予定日に「支払い済みにする」と実績になります。予定は記録とは別の場所に保存するので、古い版のアプリには届きません。ほかの端末と同期するには、Supabase に plans 表を作ってください（README）。</p>
     </div>
     </details>
     <details class="grp" data-g="pp"><summary><span class="gt"><b>PayPay の明細</b><span class="gd">PayPay の取引履歴 CSV を取り込む</span></span></summary>

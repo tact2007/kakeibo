@@ -403,3 +403,25 @@ body.nohd main{margin-top:calc(var(--safe-t) + 10px)}
 #a-day{min-width:64px}
 .dpick h4 small{font-weight:500}
 .pmhint{margin:0 0 4px}
+/* ===== 予定(試験中) ===== */
+.planbar{flex:none;margin-top:10px;height:44px;border-radius:14px;background:var(--card);border:2px dashed var(--acc);color:var(--ink);font-weight:800;font-size:15px}
+.ent em.out.plan{background:none;border:1px dashed var(--acc-t);color:var(--acc-t)}
+.ent em.out.plan.today{background:var(--acc);color:#111;border-color:var(--acc)}
+.ent em.out.plan.late{background:var(--bad);color:#fff;border-color:var(--bad)}
+.ent.plan b.off{font-weight:700}
+.cal-d small.pl{color:var(--acc-t);font-weight:700}
+.cb s.pl{display:block;border:1.5px dashed var(--acc-t);border-bottom:0;border-radius:3px 3px 0 0;text-decoration:none;margin-bottom:-1px}
+.cb{position:relative}
+.cb s.pl{position:absolute;left:0;right:0;bottom:0}
+.outlook{margin:8px 4px 0;padding:8px 12px;border:1.5px dashed var(--acc-t);border-radius:12px;font-size:13px;color:var(--mute)}
+.outlook b{color:var(--ink);font-size:14px}
+.r .meta.pl{color:var(--acc-t)}
+.pdone{width:100%;margin:4px 0 6px}
+.ent em.out.plan.old{background:var(--bad);color:#fff;border-color:var(--bad)}
+#r-plans .oldp{margin-top:8px}
+#p-when{margin-bottom:6px}
+#p-when-d{margin-bottom:6px}
+#toast.wide{flex-wrap:wrap}
+#toast.wide span{flex:1 0 100%;-webkit-line-clamp:3}
+#toast.wide button{flex:1}
+.pdone{font-size:17px;padding:10px 12px;height:auto;min-height:52px}
