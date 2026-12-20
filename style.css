@@ -315,3 +315,11 @@ details.grp>summary small{margin-left:auto;max-width:45%;text-align:right;font-s
 .bar1{height:10px;border-radius:0 4px 4px 0;background:var(--line);margin-top:5px;overflow:hidden}
 .bar1 i{display:block;height:100%;background:var(--c);border-radius:0 4px 4px 0}
 #r-day .sub{margin-top:16px}
+
+/* 日の詳細の戻る(左上) */
+.back{align-self:flex-start;height:44px;padding:0 12px 0 4px;margin:-4px 0 0 -4px;font-size:16px;font-weight:700;color:var(--acc);text-align:left}
+/* 振り返りの数え方(使用金額 / 実際の支出) */
+.bseg{display:grid;grid-template-columns:1fr 1fr;gap:3px;background:var(--key);border-radius:12px;padding:3px;margin-top:8px}
+.bseg button{height:38px;padding:0;border-radius:9px;font-size:15px;font-weight:700;color:var(--mute)}
+.bseg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px #0003}
+.bnote{font-size:12px;margin:6px 4px 0}
