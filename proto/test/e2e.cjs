@@ -27,6 +27,7 @@ const check = async (name, fn) => { try { await fn(); results.push(['PASS', name
     const noHScroll = async () => assert((await p.evaluate(() => document.documentElement.scrollWidth)) <= w, 'horizontal scroll');
     const setInput = async (sel, v) => { await p.fill(sel, String(v)); await p.dispatchEvent(sel, 'change'); };
     const openGrp = async g => { await p.waitForSelector(`details[data-g=${g}]`, { state: 'attached' }); await p.evaluate(g => { const d = document.querySelector(`details[data-g=${g}]`); d.open = true; }, g); };
+    const openRg = async g => { await p.waitForSelector(`details[data-rg=${g}]`, { state: 'attached' }); await p.evaluate(g => { document.querySelector(`details[data-rg=${g}]`).open = true; }, g); await p.waitForTimeout(30); };
     const reset = async () => { await tab('set'); await openGrp('sync'); await p.waitForTimeout(50); await p.click('#x-clear'); await p.click('#x-clear'); await p.waitForTimeout(100); };
 
     await go();
@@ -93,19 +94,19 @@ const check = async (name, fn) => { try { await fn(); results.push(['PASS', name
     // ---- 第4節のテストデータ ----
     await tab('set'); await openGrp('sync'); await p.waitForTimeout(50); await p.click('#x-sample'); await p.waitForTimeout(100);
     await tab('review');
-    await p.click('#r-basis [data-b=buy]'); await p.waitForTimeout(100);
+    await openRg('basis'); await p.click('#r-basis [data-b=buy]'); await p.waitForTimeout(100);
     const ana = () => text('#r-ana');
     await check(`${sz} 買い物ベース: 合計880・食費100%・残り1,120・食費80円超過・PASMO700`, async () => {
       const s = await ana(); assert.match(s, /¥880/); assert.match(s, /食費¥880100%/); assert.match(s, /残り¥1,120/); assert.match(s, /食費が予算を¥80超過/); assert.match(s, /現在の残高¥700/);
       await tab('home'); assert.match(await text('#top'), /残り¥1,120/); await tab('review');
     });
     await shot('07-review-buy');
-    await p.click('#r-basis [data-b=charge]'); await p.waitForTimeout(100);
+    await openRg('basis'); await p.click('#r-basis [data-b=charge]'); await p.waitForTimeout(100);
     await check(`${sz} チャージ時計上: 合計1,580・チャージ63%・食費37%・残り420・参考300・食費予算は購入額880`, async () => {
       const s = await ana(); assert.match(s, /¥1,580/); assert.match(s, /チャージ¥1,00063%/); assert.match(s, /食費¥58037%/); assert.match(s, /残り¥420/); assert.match(s, /残高払い¥300/); assert.match(s, /購入額¥880\/予算¥800/); assert.match(s, /¥80超過/);
     });
     await shot('08-review-charge');
-    await p.click('#r-basis [data-b=buy]'); await p.waitForTimeout(100);
+    await openRg('basis'); await p.click('#r-basis [data-b=buy]'); await p.waitForTimeout(100);
 
     // 直後に300円の支払いを取り消す(UIで登録→取り消す)
     await reset(); await p.click('#x-sample'); await p.waitForTimeout(100);
@@ -135,15 +136,39 @@ const check = async (name, fn) => { try { await fn(); results.push(['PASS', name
     await p.fill('#e-amt', '999'); await p.click('#e-cancel');
     await check(`${sz} 修正をキャンセルすると元の記録が残る`, async () => { assert.match(await text('#r-list'), /¥300/); assert.doesNotMatch(await text('#r-list'), /¥999/); });
     await p.click('#r-list .ent:has-text("PASMO残高")'); await p.fill('#e-amt', '200'); await p.click('#e-ok'); await p.waitForTimeout(100);
-    await p.click('#r-seg [data-r=ana]'); await p.waitForTimeout(100); await p.click('#r-basis [data-b=charge]'); await p.waitForTimeout(100);
+    await p.click('#r-seg [data-r=ana]'); await p.waitForTimeout(100); await openRg('basis'); await p.click('#r-basis [data-b=charge]'); await p.waitForTimeout(100);
     await check(`${sz} 200円へ修正: 残高800・食費780・チャージ時計上1,580`, async () => {
-      const s = await ana(); assert.match(s, /現在の残高¥800/); assert.match(s, /購入額¥780/); assert.match(s, /今月の合計・チャージ時に計上¥1,580/);
+      const s = await ana(); assert.match(s, /現在の残高¥800/); assert.match(s, /購入額¥780/); assert.match(s, /月の合計・チャージ時に計上¥1,580/);
     });
-    await p.click('#r-basis [data-b=buy]'); await p.waitForTimeout(100);
+    await openRg('basis'); await p.click('#r-basis [data-b=buy]'); await p.waitForTimeout(100);
     // カテゴリを押すと該当明細
     await p.click('#r-ana .rw[data-cat=food]'); await p.waitForTimeout(100);
     await check(`${sz} 分析のカテゴリを押すとその月の該当明細`, async () => { assert(await p.isVisible('#f-clear')); assert.equal(await p.locator('#r-list .ent').count(), 2); });
     await p.click('#f-clear');
+    // 日ごと・月ごとのグラフと日の詳細
+    await p.click('#r-seg [data-r=ana]'); await p.waitForTimeout(100);
+    const today = new Date().getDate();
+    await check(`${sz} 日ごとグラフ: 今日の棒が高さを持つ・月ごとグラフに今月の合計`, async () => {
+      const hgt = await p.$eval(`.vbars.days [data-day="${today}"] i`, e => e.getBoundingClientRect().height); assert(hgt > 10, 'bar ' + hgt);
+      assert.match(await text('.vbars.months .vb.sel'), /¥780/); await noHScroll();
+    });
+    await shot('19-review-charts');
+    await p.click(`.vbars.days [data-day="${today}"]`); await p.waitForTimeout(150);
+    await check(`${sz} 日の棒を押すと、その日の合計・カテゴリ別グラフ・明細`, async () => {
+      const s = await text('#r-day'); assert.match(s, /この日の合計/); assert.match(s, /¥780/); assert(await p.isVisible('#r-day .hb')); assert.equal(await p.locator('#r-day .ent').count(), 3); await noHScroll();
+    });
+    await shot('20-review-day');
+    await p.click('#d-prev'); await p.waitForTimeout(100);
+    await check(`${sz} 前の日へ移動できる`, async () => { assert.match(await text('#r-day'), /この日の記録はありません|¥0/); });
+    await p.click('#d-back'); await p.waitForTimeout(100);
+    await check(`${sz} 分析に戻れる`, async () => { assert(await p.isVisible('#r-ana .vchart')); });
+    await p.click('.vbars.months .vb >> nth=4'); await p.waitForTimeout(100);
+    await check(`${sz} 月の棒を押すとその月へ`, async () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); assert.equal(await text('#m-title'), `${d.getFullYear()}年${d.getMonth() + 1}月`); });
+    await p.click('#m-next'); await p.waitForTimeout(100);
+    await check(`${sz} プルダウンは閉じた状態で説明が見える`, async () => {
+      assert(await p.isVisible('details[data-rg=wal] .gd')); assert.equal(await p.$eval('details[data-rg=wal]', d => d.open), false);
+      await tab('set'); assert(await p.isVisible('details[data-g=bud] .gd')); await tab('review');
+    });
     // 前月表示
     await p.click('#r-seg [data-r=ana]'); await p.waitForTimeout(100); await p.click('#m-prev'); await p.waitForTimeout(100);
     await check(`${sz} 前月: 現在の残高と月末残高を区別`, async () => { const s = await ana(); assert.match(s, /現在の残高¥800/); assert.match(s, /月末の残高¥0/); assert.match(s, /この月の記録はまだありません/); });

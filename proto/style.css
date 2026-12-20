@@ -220,3 +220,32 @@ details.grp>div{padding:0 16px 14px}
 }
 @media (min-width:700px){main,header{width:100%;max-width:520px;margin-inline:auto}#tabs{width:100%;max-width:520px;margin:0 auto}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* プルダウンの見出し: 名前 + 開く前の1行説明 */
+details.grp>summary{min-height:60px;padding-block:8px}
+.gt{display:flex;flex-direction:column;min-width:0;flex:1}
+.gt b{font-weight:700}
+.gd{font-size:12px;font-weight:500;color:var(--mute);line-height:1.35}
+details.grp>summary small{max-width:45%}
+details.grp>summary small .x{color:var(--bad);font-weight:700}
+/* 縦棒グラフ(日ごと・月ごと) */
+.vchart{position:relative}
+.vtop{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-bottom:6px}
+.vbars{display:flex;align-items:flex-end;height:120px;gap:2px;border-bottom:1px solid var(--line)}
+.vb{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;min-width:0;border-radius:4px 4px 0 0}
+.vb i{display:block;background:var(--acc);opacity:.55;border-radius:4px 4px 0 0}
+.vb.today i,.vb.sel i{opacity:1}
+.vb:active{background:var(--key)}
+.vbars.months{gap:10px;height:130px}
+.vb em{font-style:normal;font-size:11px;color:var(--mute);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}
+.vb.sel em{color:var(--ink);font-weight:700}
+.vax{position:relative;height:18px;font-size:11px;color:var(--mute)}
+.vax span{position:absolute;top:3px;transform:translateX(-50%)}
+.vax.m{display:flex;gap:10px}.vax.m span{position:static;transform:none;flex:1;text-align:center}
+/* 日の詳細 */
+.dnav{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;margin:4px 0 6px}
+.dnav b{text-align:center;font-size:17px}
+.hb{padding:8px 0}
+.hb .t{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700}
+.bar1{height:10px;border-radius:0 4px 4px 0;background:var(--line);margin-top:5px;overflow:hidden}
+.bar1 i{display:block;height:100%;background:var(--c);border-radius:0 4px 4px 0}
