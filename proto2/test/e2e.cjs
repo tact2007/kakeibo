@@ -136,13 +136,17 @@ const R = []; const check = async (n, f) => { try { await f(); R.push(['PASS', n
     await check(`${sz} 日付: 今日 → 昨日 → カレンダーで以前を選ぶ`, async () => {
       const lab = async () => (await q.textContent('#a-day')).trim();
       assert.equal(await lab(), '今日'); await q.click('#a-day'); assert.equal(await lab(), '昨日');
-      await q.click('#a-day'); assert(await q.isVisible('#sheet .dpick')); assert(await q.isDisabled('#sheet [data-off="-1"]'));
+      await q.click('#a-day'); assert(await q.isVisible('#sheet .dpick')); assert(await q.isEnabled('#sheet [data-off="-1"]'));
       await q.click('#sheet [data-off="5"]'); assert(await q.isHidden('#sheet')); assert.equal(await lab(), '12/15');
       for (const k of '250') await q.click(`#pad [data-k="${k}"]`); await q.click('#a-next'); await q.click('.pay[data-id=cash]'); await q.waitForTimeout(250);
       await q.click('#tabs [data-v=review]'); await q.waitForTimeout(200); await q.click('#m-title'); await q.waitForTimeout(200);
       assert.match((await q.textContent('#cal [data-cd]:nth-of-type(1)')) !== null ? (await q.$eval(`#cal .cal-d[aria-label^="12月15日"]`, e => e.textContent)) : '', /250/);
       await q.click('#m-title'); await q.click('#tabs [data-v=home]'); await q.click('.cat[data-id=food]'); assert.equal(await lab(), '今日');
       await q.click('#a-day'); await q.click('#a-day'); await q.click('#sheet [data-off="1"]'); assert.equal(await lab(), '昨日');
+      await q.click('#a-day'); await q.click('#sheet [data-off="-5"]'); assert.equal(await lab(), '12/25');
+      await q.click('#pad [data-k="9"]'); await q.click('#a-next'); await q.click('.pay[data-id=cash]'); await q.waitForTimeout(250);
+      await q.click('#tabs [data-v=review]'); await q.waitForTimeout(200); await q.click('[data-cmode=month]'); await q.waitForTimeout(200);
+      assert.match((await q.textContent('#r-sel')).replace(/\s+/g, ''), /12\/25.*食費予定/);
     });
     await c0.close();
   }
