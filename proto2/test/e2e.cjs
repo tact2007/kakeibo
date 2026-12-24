@@ -9,6 +9,7 @@ const R = []; const check = async (n, f) => { try { await f(); R.push(['PASS', n
     const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, timezoneId: 'Asia/Tokyo', locale: 'ja-JP', hasTouch: false, serviceWorkers: 'block' });
     const p = await ctx.newPage(); await p.route(/supabase\.co/, r => r.abort()); const errs = []; p.on('pageerror', e => errs.push(e.message));
     const net = []; p.on('request', r => { if (!r.url().startsWith('http://localhost')) net.push(r.url()); });
+    await p.clock.setFixedTime(new Date('2026-12-20T18:00:00+09:00'));   // 期待値が 12/20 の前提なので日付を固定
     await p.goto(URL); await p.waitForFunction(() => window.__kbReady);
     const text = async s => (await p.textContent(s)).replace(/\s+/g, '');
     const noH = async () => assert((await p.evaluate(() => document.documentElement.scrollWidth)) <= w, 'horizontal overflow');
@@ -67,9 +68,9 @@ const R = []; const check = async (n, f) => { try { await f(); R.push(['PASS', n
     await check(`${sz} 数え方は再読み込み後も残る`, async () => assert.match(await text('#r-head .bseg .on'), /支出額/));
     // PASMO 300 → 200
     await p.click('#r-head [data-rb=use]'); await wait();
-    await p.click('#r-sel .ent:has-text("PASMO")');
+    await p.click('#r-sel .ent:has-text("食費"):has-text("PASMO")');
     await check(`${sz} 修正シート: キャンセルと保存が並び、削除は離れて下`, async () => { const c = await p.$eval('#e-cancel', e => e.getBoundingClientRect().toJSON()), o = await p.$eval('#e-ok', e => e.getBoundingClientRect().toJSON()), d = await p.$eval('#e-del', e => e.getBoundingClientRect().toJSON()); assert(Math.abs(c.top - o.top) < 2 && d.top > o.bottom + 15); });
-    await p.fill('#e-amt', '200'); await p.click('#e-ok'); await wait();
+    await p.fill('#e-amt', '200'); await p.click('#e-ok'); await p.waitForSelector('#sheet', { state: 'hidden' }); await wait();
     await check(`${sz} P0: 修正直後に設定へ直接移動しても上の残高利用が200`, async () => { await p.click('#tabs [data-v=set]'); await wait(); assert.match(await text('#sum'), /残高利用¥200/); await p.click('#tabs [data-v=review]'); await wait(); });
     await check(`${sz} PASMO払い200に修正: 買い物780・PASMO800・食費予算残り20`, async () => {
       assert.match(await text('.mtot'), /¥780/); assert.match(await text('#r-ic-sum'), /PASMO¥800/); assert.match(await text('#r-bud'), /残り¥20/); assert.match(await text('.mbud'), /¥420/);
@@ -131,7 +132,7 @@ const R = []; const check = async (n, f) => { try { await f(); R.push(['PASS', n
     });
     await ctx.close();
     // 記録0件: 不正な割合が出ない
-    const c0 = await b.newContext({ viewport: { width: w, height: h }, timezoneId: 'Asia/Tokyo', serviceWorkers: 'block' }); const q = await c0.newPage(); await q.route(/supabase\.co/, r => r.abort());
+    const c0 = await b.newContext({ viewport: { width: w, height: h }, timezoneId: 'Asia/Tokyo', serviceWorkers: 'block' }); const q = await c0.newPage(); await q.route(/supabase\.co/, r => r.abort()); await q.clock.setFixedTime(new Date('2026-12-20T18:00:00+09:00'));
     await q.goto(URL); await q.waitForFunction(() => window.__kbReady); await q.click('#tabs [data-v=review]'); await q.waitForTimeout(250);
     await check(`${sz} 記録0件で NaN・不正な割合が出ない`, async () => { const t = await q.textContent('#v-review'); assert.doesNotMatch(t, /NaN|Infinity|undefined/); for (const m of ['spend', 'use']) { await q.click(`#r-head [data-rb=${m}]`); await q.waitForTimeout(150); assert.doesNotMatch(await q.textContent('#v-review'), /NaN|Infinity|%/); } });
     await q.click('#tabs [data-v=home]'); await q.click('.cat[data-id=food]');

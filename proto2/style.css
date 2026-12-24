@@ -418,3 +418,17 @@ body.nohd main{margin-top:calc(var(--safe-t) + 10px)}
 .r .meta.pl{color:var(--acc-t)}
 .pdone{width:100%;margin:4px 0 6px}
 #toast .act{background:var(--acc);color:#111}
+/* ===== 試作2: 残高(現金・口座・PASMO の履歴) ===== */
+.icbal{width:100%;min-height:44px;line-height:1.4}
+.icbal span{white-space:nowrap}
+.ballist{background:var(--bg);border-radius:14px;padding:0 14px}
+.balrow{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:6px 0;text-align:left;border-top:1px solid var(--line)}
+.balrow:first-child{border-top:0}
+.balrow span{flex:1;font-weight:700}
+.balrow small{display:block;font-size:12px;font-weight:500;color:var(--mute);line-height:1.35}
+.balrow b{font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}.balrow b.neg,.gapw{color:var(--bad)}
+.balrow.sum span{color:var(--mute)}
+.balrow .del{width:44px;height:44px;margin-right:-12px;font-size:18px;color:var(--mute)}
+.steps{margin:0 0 8px;padding-left:22px;font-size:15px}
+.sheet textarea{display:block;width:100%;margin-top:12px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:inherit;padding:10px 14px;font:16px/1.4 inherit;font-family:inherit;-webkit-user-select:text;user-select:text}
+.sheet .sub:not(.danger){background:var(--bg)}
