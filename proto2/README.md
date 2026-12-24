@@ -14,5 +14,11 @@
 - P1 支払い方法を設定の ↑↓ で並べ替え(支払い画面の並び)
 - P2 数え方の名前を「買い物額／支出額」に。保存先の表示は控えめに(失敗時だけ目立つ)。縦に長い画面でテンキーを下寄せ。明るい背景で黄色の文字を濃い黄土色に
 
+## 残高の記録(2026-12-25、試作のみ)
+- 入力画面の下の残高をタップ → 残高のシート。PASMO・PayPay は計算した残高、財布の現金・口座は手で記録した額
+- `settings.bals` に記録 `{ id, a, ts, v, gap }`、`settings.accounts` に口座。支出・予算には入れない
+- PASMO: iPhone のブラウザは交通系ICを直接読めない(Web NFC 非対応)ため、残額履歴の文字か CSV を `pasmo.js` で読む。読み取った後は PayPay と同じ確認画面
+
 ## 確認
-`python3 -m http.server 8812` をリポジトリ直下で動かし `node proto2/test/e2e.cjs`(375×812 と 375×667、62項目)。
+`python3 -m http.server 8812` をリポジトリ直下で動かし `node proto2/test/e2e.cjs`(375×812 と 375×667、80項目)。
+残高は `node proto2/test/balance.cjs`、履歴の読み取りだけなら `node proto2/test/pasmo.test.mjs`。
