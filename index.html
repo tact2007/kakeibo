@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>ポチ家計簿</title>
-<meta name="claude:search" content="スマホ片手でタップだけで支出を記録する家計簿アプリ。カテゴリの大きなボタンを押し、電話のようなテンキーで金額を入れ、支払い方法を選ぶと保存される。記録は端末に保存され、ログインすると端末間で同期する。月の予算とカテゴリ別の集計、予算オーバー警告、PASMO・PayPay の残高表示と PayPay 明細 CSV の取り込みがある。">
+<meta name="claude:search" content="スマホ片手でタップだけで支出を記録する家計簿アプリ。カテゴリの大きなボタンを押し、電話のようなテンキーで金額を入れ、支払い方法を選ぶと保存される。記録は端末に保存され、ログインすると端末間で同期する。月の予算とカテゴリ別の集計、予算オーバー警告、PASMO・PayPay の残高表示と PayPay・交通系ICの明細 CSV の取り込みがある。">
 <meta name="theme-color" content="#0f1115">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -54,11 +54,11 @@
     <div id="pays" class="pays"></div>
   </section>
 
-  <!-- PayPay 明細の取り込み -->
+  <!-- 明細(PayPay・交通系IC)の取り込み -->
   <section id="v-import" class="view">
     <div class="bar">
       <button class="ghost" id="i-back" aria-label="やめる">✕</button>
-      <span class="chip" style="--c:#ff4d6d;color:#fff">PayPay 取り込み</span>
+      <span class="chip" id="i-name" style="--c:#ff4d6d;color:#fff">PayPay 取り込み</span>
       <span></span>
     </div>
     <p class="note" id="i-info" style="text-align:center"></p>
@@ -144,6 +144,12 @@
     <div class="card">
       <label class="sub file">CSV を取り込む<input type="file" id="i-file" accept=".csv,text/csv,text/comma-separated-values"></label>
       <p class="note">PayPay アプリ → 取引履歴 → 取引履歴のダウンロード で受け取った CSV を選びます。チャージは支出に数え、PayPay 残高での支払いは残高から引くだけにします(PayPay カード払いは支出)。返金・受け取り・ポイントは残高に足します。同じ明細は二度入りません。</p>
+    </div>
+    </details>
+    <details class="grp" data-g="ic"><summary><span class="gt"><b>交通系ICの明細</b><span class="gd">PASMO・Suica の利用履歴 CSV を取り込む</span></span></summary>
+    <div class="card">
+      <label class="sub file">CSV を取り込む<input type="file" id="ic-file" accept=".csv,text/csv,text/comma-separated-values"></label>
+      <p class="note">ICカードリーダー系アプリが書き出した CSV を選びます。同じ明細は二度入りません。手で入れた分は日付ごとに合計を比べ、足りない差額だけを記録します。残高は CSV のいちばん新しい残高に合わせます。</p>
     </div>
     </details>
     <details class="grp" data-g="bk"><summary><span class="gt"><b>バックアップ</b><span class="gd">記録のコピー・書き出し・読み込み</span></span></summary>

@@ -52,6 +52,11 @@ create policy own_plans on plans for all using (auth.uid() = user_id) with check
   - 投資・取消などは飛ばす
   - `src: "paypay:<取引番号>|<取引内容>|<取引方法>|<金額>"` で重複を防ぐ(消した記録も含め、同じ src は二度出さない)。手入力の PayPay 払い・PayPay へのチャージと種類・日付・金額が同じ行はチェックを外して出す。
   - カテゴリは店名から推測。取り込み時に直した店は設定 `shopCat` に覚えて次から使う。
+- 交通系IC の明細: 設定 →「交通系ICの明細」で利用履歴の CSV を取り込む(`ic.js`)。列は見出しで探す(ICカードリーダー系アプリの `Date, Title, Value, In Value, Out Value, Balance Value, In Station, Out Station` で確認)
+  - 運賃・バス → 交通費、支払・物販 → 雑費(どちらも残高払い)、チャージ → `kind: charge`(駅名があれば現金、なければカード)
+  - `src: "ic:<日付>|<増減>|<残高>"`(残高の列が無い CSV は `icn:<日付>|<増減>|<駅・店>`)。同じ src は消した記録も含めて二度出さない。時刻が無い明細は `noTime: true`
+  - 日付ごとに、追加する額 = max(0, CSV の合計 − 入力済みの合計)。使用とチャージは別々に比べる。差額だけ入れた記録は `srcPart: {full: 明細の額, add: 入れた額}` を持つ
+  - 残高は CSV の最後の残高に合わせる(`walletStart` を逆算)。`walletAt` がそれより新しければ合わせない
 - updatedAt と論理削除(deleted)は同期用。同じ id は updatedAt が新しい方を残す。
 
 ## 更新時
