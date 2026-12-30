@@ -1,6 +1,7 @@
 import { Store, uid } from './store.js';
 import { CHANGELOG } from './changelog.js';
 import { decode, parsePayPay, guessCat, shopKey, chargeSource } from './paypay.js';
+import { parseIcCsv, reconcile } from './ic.js';
 
 const $ = id => document.getElementById(id);
 const yen = n => (n < 0 ? '−¥' : '¥') + Math.abs(Math.round(n)).toLocaleString('ja-JP');
@@ -27,6 +28,7 @@ const DEFAULTS = {
   budgets: {},          // { total: 80000, food: 30000, ... }
   geo: true,
   walletStart: {},      // 支払い方法ごとの、記録を始めた時点の残高(設定の「今の残高」から逆算)
+  walletAt: {},         // 残高を最後に合わせた時刻(交通系IC の CSV の残高が、それより古ければ上書きしない)
   lastPay: {},          // カテゴリごとの前回の支払い方法
   shopCat: {},          // PayPay 取り込みで手で直した 店名→カテゴリ(次から自動で使う)
 };
@@ -736,7 +738,7 @@ function entButton(e) {
     k === 'refund' ? (isWallet(e.pay) ? ' ・ 返金・受け取り（残高に戻る）' : ' ・ 返金（差し引き）') : k === 'point' ? ' ・ 残高に加算' : '';
   const nm = k === 'charge' && !isWallet(chargeTo(e)) ? `${payOf(chargeTo(e)).name}チャージ` : c.name;
   const amt = k === 'refund' ? '−' + yen(e.amount) : k === 'point' ? '+' + yen(e.amount) : yen(e.amount);
-  const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const hm = e.noTime ? '時刻なし' : `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
   const out = rc(e) ? '' : '<em class="out">集計外</em>';
   return `<button class="ent" data-id="${esc(e.id)}" style="--c:${esc(c.color)}"><span class="dot"></span><span>${esc(nm)}${out}<small>${hm} ・ ${esc(payOf(e.pay).name)}${tag}${e.geo ? ' ・ 📍' : ''}${e.memo ? ' ・ ' + esc(e.memo) : ''}</small></span><b class="${rc(e) ? '' : 'off'}${k === 'refund' ? ' plus' : ''}">${amt}</b></button>`;
 }
@@ -966,6 +968,7 @@ $('v-set').addEventListener('change', async e => {
   else if (d.wb) {   // 今の残高を入れると、開始残高を逆算して合わせる
     const v = parseInt(String(t.value).replace(/[^\d-]/g, ''), 10) || 0;
     S.walletStart = { ...(S.walletStart || {}), [d.wb]: v - walletNet(await store.listEntries(0, Number.MAX_SAFE_INTEGER), d.wb) };
+    S.walletAt = { ...(S.walletAt || {}), [d.wb]: Date.now() };
     await saveS(); toast(`${payOf(d.wb).name}の残高を ${yen(v)} に合わせました`); return;
   }
   else if (d.pt) S.payments[d.pt].transit = t.checked;
@@ -1108,11 +1111,11 @@ function openRelease(all) {
 }
 $('ver').onclick = () => openRelease(false);
 
-// ---- PayPay 明細(CSV)の取り込み ----
+// ---- 明細(CSV)の取り込み。PayPay と交通系IC で同じ確認画面を使う ----
 // 流れ: ファイルを選ぶ → 一覧(推測カテゴリ付き)をざっと見る → 1タップで保存。
 // 重複: 取り込んだ記録は src に明細の鍵を持つ。同じ鍵があれば(消した記録も含め)出さない。
 //       手で入れた PayPay 払いと同じ日・同じ金額のものは「入力済みかも」としてチェックを外しておく。
-let imp = null;   // { rows: [{...item, cat, on, why, open}], skipDup, skipped }
+let imp = null;   // { name, rows: [{...item, cat, on, why, open}], skipDup, skipped, ic?: 交通系IC の { pid, last, gaps, days, ... } }
 const dayKey = ts => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 function paypayId() {
   let p = S.payments.find(p => p.id === 'paypay') || S.payments.find(p => /paypay/i.test(p.name));
@@ -1151,16 +1154,63 @@ $('i-file').onchange = async e => {
       const fut = it.ts >= tomorrow0();   // 今日より先の日付は自動で実績にしない(確認してから)
       rows.push({ ...it, cat, pay, ...(it.kind === 'charge' ? { to: pid } : {}), on: !m && !fut, why: fut ? '今日より先の日付です。確かめてから取り込んでください' : m ? '同じ日・同じ金額を手で入力済みかも' : '' });
     }
-    imp = { rows, skipDup, skipped };
-    renderImport(); show('import');
+    openImport({ name: 'PayPay', color: '#ff4d6d', ink: '#fff', rows, skipDup, skipped });
   } catch (err) { toast('読み込めませんでした: ' + (err.message || err), true); }
 };
+function openImport(o) {
+  imp = o;
+  $('i-name').textContent = `${o.name} 取り込み`; $('i-name').style.setProperty('--c', o.color); $('i-name').style.color = o.ink || '';
+  renderImport(); show('import'); $('i-list').scrollTop = 0;
+}
+// 交通系IC の CSV。電車・バスは交通費、買い物は雑費(どちらも残高払い)。
+// 手で入れた分とは日付ごとに合計を比べ、足りない額だけを入れる(突き合わせは ic.js の reconcile)
+$('ic-file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const { items, last, gaps, zero, bad } = parseIcCsv(decode(await f.arrayBuffer()));
+    let p = S.payments.find(p => p.id === 'ic') || S.payments.find(p => /pasmo|suica|交通系/i.test(p.name));
+    if (!p) { p = { id: 'ic', name: 'PASMO', transit: true }; S.payments.push(p); }
+    const ids = visibleCats().map(c => c.id), pick = id => ids.includes(id) ? id : ids[0] || 'other';
+    const catFor = it => it.kind === 'charge' ? 'charge' : pick(it.type === '買い物' ? 'misc' : 'transport');
+    const mine = x => { const k = kindOf(x); return (k === 'expense' && x.pay === p.id) || (k === 'charge' && chargeTo(x) === p.id); };
+    const recs = (await store.allEntries()).map(x => ({ ...x, kind: kindOf(x), mine: mine(x) })).filter(x => x.mine || x.src);
+    const { rows, done, days } = reconcile(items, recs, catFor);
+    const has = id => S.payments.some(p => p.id === id) ? id : 'bank';
+    const skipped = { ...(zero ? { '0円の行': zero } : {}), ...(bad ? { '読めない行': bad } : {}) };
+    openImport({
+      name: p.name, color: CHARGE.color, skipDup: done, skipped, ic: { pid: p.id, last, gaps, days },
+      rows: rows.map(r => {
+        const fut = r.ts >= tomorrow0(), w = r.kind === 'charge' ? 'チャージ' : '利用';
+        return { ...r, pay: r.kind === 'charge' ? has(r.method ? 'cash' : 'card') : p.id, ...(r.kind === 'charge' ? { to: p.id } : {}), on: r.state !== 'covered' && !fut,
+          why: fut ? '今日より先の日付です。確かめてから取り込んでください' : r.state === 'diff' ? `差額だけ記録（明細 ${yen(r.full)} − 入力済み ${yen(r.full - r.amount)}）` :
+            r.state === 'covered' ? r.exact ? '同じ日・同じ金額を入力済み' : `この日に入力済みの${w}に含まれます` : '' };
+      }),
+    });
+  } catch (err) { toast('読み込めませんでした: ' + (err.message || err), true); }
+};
+const icDay = r => imp.ic.days[r.kind + '|' + dayKey(r.ts)];
+const mdOf = ts => { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()}`; };
+// CSV の残高に合わせるか。CSV の最後の日より後に手で合わせていたら、そちらを優先する
+const dayEnd = ts => day0(ts) + 86400000 - 1;
+const alignIc = ic => !!ic?.last && isWallet(ic.pid) && !((S.walletAt?.[ic.pid] || 0) > dayEnd(ic.last.ts));
+function icInfo(ic) {
+  const over = Object.entries(ic.days).filter(([, g]) => g.over).map(([k, g]) => { const [, m, d] = k.split('|')[1].split('-'); return `${m}/${d} ${k.startsWith('charge') ? 'チャージ' : '利用'} ${yen(g.over)}`; });
+  return (ic.last && isWallet(ic.pid) ? `<br>CSV の残高 <b>${yen(ic.last.bal)}</b>（${mdOf(ic.last.ts)}）${alignIc(ic) ? 'に合わせます' : '。後で合わせた今の残高はそのままにします'}` : '') +
+    (ic.gaps.length ? `<br><span class="gapw">履歴の抜け: ${ic.gaps.slice(0, 3).map(([a, b]) => `${mdOf(a)}〜${mdOf(b)}`).join('、')}${ic.gaps.length > 3 ? ` ほか${ic.gaps.length - 3}か所` : ''}</span>` : '') +
+    (over.length ? `<br><span class="gapw">CSV より入力が多い日: ${over.slice(0, 3).join('、')}${over.length > 3 ? ` ほか${over.length - 3}件` : ''}</span>` : '');
+}
+// 日付の見出し。CSV と入力済みの合計を並べる
+function icDayHead(r) {
+  const u = imp.ic.days['expense|' + dayKey(r.ts)], d = new Date(r.ts);
+  return `<div class="day-h iday"><span>${mdOf(r.ts)}（${WD[d.getDay()]}）</span><span>${u ? `利用 CSV ${yen(u.csv)} ・ 入力済み ${yen(u.rec)}` : ''}</span></div>`;
+}
 function renderImport() {
   const on = imp.rows.filter(r => r.on);
   const sum = on.reduce((s, r) => s + counted(r), 0);   // 今月の支出合計に足される額
   const sk = Object.entries(imp.skipped).map(([k, n]) => `${k} ${n}件`).join('・');
   $('i-info').innerHTML = (imp.rows.length ? `カテゴリはタップで変更。外す行はタップ。` : '新しい明細はありません。') +
-    (imp.skipDup ? `<br>取り込み済み ${imp.skipDup}件は出していません` : '') + (sk ? `<br>飛ばした: ${esc(sk)}` : '');
+    (imp.skipDup ? `<br>取り込み済み ${imp.skipDup}件は出していません` : '') + (sk ? `<br>飛ばした: ${esc(sk)}` : '') + (imp.ic ? icInfo(imp.ic) : '');
   $('i-list').innerHTML = imp.rows.map((r, i) => {
     const d = new Date(r.ts), c = catOf(r.cat), fixed = r.kind === 'charge' || r.kind === 'point';
     const wal = isWallet(r.pay), pn = payOf(r.kind === 'charge' ? r.to : r.pay).name;
@@ -1172,14 +1222,16 @@ function renderImport() {
     }[r.kind];
     const amt = r.kind === 'refund' ? '−' + yen(r.amount) : r.kind === 'expense' ? yen(r.amount) : '+' + yen(r.amount);
     const when = `${d.getMonth() + 1}/${d.getDate()}（${'日月火水木金土'[d.getDay()]}） ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
-    return `<div class="irow${r.on ? '' : ' off'}" data-i="${i}">
-      <span class="ck">${r.on ? '✓' : ''}</span><span class="nm">${esc(r.shop || r.type)}<small>${when}${r.type !== '支払い' ? ' ・ ' + esc(r.type) : ''}</small></span><b class="${r.kind === 'expense' ? (wal ? 'k-charge' : '') : 'k-' + r.kind}">${amt}</b>
+    const sub = imp.ic ? [r.noTime ? '' : when.split(' ')[1], r.shop ? r.type : ''].filter(Boolean).join(' ・ ') : when + (r.type !== '支払い' ? ' ・ ' + esc(r.type) : '');
+    const head = imp.ic && (!i || dayKey(imp.rows[i - 1].ts) !== dayKey(r.ts)) ? icDayHead(r) : '';
+    return `${head}<div class="irow${r.on ? '' : ' off'}" data-i="${i}">
+      <span class="ck">${r.on ? '✓' : ''}</span><span class="nm">${esc(r.shop || r.type)}<small>${sub}</small></span><b class="${r.kind === 'expense' ? (wal ? 'k-charge' : '') : 'k-' + r.kind}">${amt}</b>
       ${r.why ? `<span class="why">${esc(r.why)}</span>` : ''}
       ${fixed ? `<span class="kl">${label}</span>` : `<button class="cc" data-cc="${i}" style="--c:${esc(c.color)}">${esc(c.name)}</button><span class="kl">${label}</span>`}
       ${r.open ? `<div class="picks">${visibleCats().map(x => `<button data-pick="${esc(x.id)}" data-i="${i}" class="${x.id === r.cat ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>` : ''}
     </div>`;
   }).join('');
-  $('i-save').textContent = on.length ? `${on.length}件を保存（支出 ${sum < 0 ? '−' : ''}${yen(Math.abs(sum))}）` : '閉じる';
+  $('i-save').textContent = on.length ? `${on.length}件を保存（支出 ${sum < 0 ? '−' : ''}${yen(Math.abs(sum))}）` : alignIc(imp.ic) ? '残高だけ合わせる' : '閉じる';
 }
 $('i-list').addEventListener('click', e => {
   const t = e.target, row = t.closest('.irow'); if (!row) return;
@@ -1190,28 +1242,44 @@ $('i-list').addEventListener('click', e => {
   renderImport();
 });
 $('i-back').onclick = () => { imp = null; show('set'); };
+// 交通系IC: CSV のいちばん新しい残高になるよう、開始残高を決め直す
+async function alignWallet(ic, saved) {
+  const { pid, last } = ic, end = dayEnd(last.ts), start = (id, v) => { S.walletStart = { ...(S.walletStart || {}), [id]: v }; };
+  if (!alignIc(ic)) {   // 後で手で合わせた残高が正しいので、取り込みで動いた分を打ち消す
+    const at = S.walletAt[pid]; return start(pid, (S.walletStart?.[pid] || 0) - walletNet(saved.filter(e => e.ts <= at), pid));
+  }
+  // 最後の日に CSV より多く入力してある分は、CSV を書き出した後の利用とみて、残高から引いた(足した)ままにする
+  const over = k => ic.days[k + '|' + dayKey(last.ts)]?.over || 0;
+  const es = await store.listEntries(0, end + 1);
+  start(pid, last.bal - walletNet(es, pid) + over('charge') - over('expense'));
+  S.walletAt = { ...(S.walletAt || {}), [pid]: end };
+}
 let importing = false;   // 連打で二重に保存しない
 $('i-save').onclick = async () => {
   if (importing || !imp) return;
   const on = imp.rows.filter(r => r.on);
-  if (!on.length) { imp = null; show('set'); return; }
+  const { ic, name } = imp, keep = { walletStart: S.walletStart, walletAt: S.walletAt };
+  if (!on.length && !alignIc(ic)) { imp = null; show('set'); return; }
   importing = true;
   try {
     const saved = await saving(store.addEntries(on.map(r => ({
       ts: r.ts, amount: r.amount, kind: r.kind, cat: r.cat, pay: r.pay, memo: r.shop, src: r.key,
-      ...(r.kind === 'charge' ? { to: r.to } : {}),
+      ...(r.kind === 'charge' ? { to: r.to } : {}), ...(r.noTime ? { noTime: true } : {}),
+      ...(r.state === 'diff' ? { srcPart: { full: r.full, add: r.amount } } : {}),   // 差額だけ入れた明細
     }))));
     if (!saved) return;
+    if (ic?.last && isWallet(ic.pid)) await alignWallet(ic, saved);
     // 手で直した店のカテゴリを覚えて、次回の推測に使う
     S.shopCat = { ...(S.shopCat || {}) };
-    for (const r of on) if (r.changed && shopKey(r.shop)) S.shopCat[shopKey(r.shop)] = r.cat;
+    for (const r of on) if (!ic && r.changed && shopKey(r.shop)) S.shopCat[shopKey(r.shop)] = r.cat;
     await saveS();
     imp = null;
     await renderHome();   // 上の「今月」の合計も更新
-    setDay(Math.max(...saved.map(x => x.ts)));
+    if (saved.length) setDay(Math.max(...saved.map(x => x.ts)));
     show('review');
-    toast(`PayPay の明細 ${saved.length}件を取り込みました`, false, async () => {
+    toast(saved.length ? `${name} の明細 ${saved.length}件を取り込みました` : `${name} の残高を ${yen(ic.last.bal)} に合わせました`, false, async () => {
       for (const x of saved) await saving(store.deleteEntry({ ...x, src: null }));   // 取り消した分は次にまた取り込めるように
+      if (ic) { Object.assign(S, keep); await saveS(); }
       renderReview();
     });
   } finally { importing = false; }
